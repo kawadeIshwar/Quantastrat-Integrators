@@ -1,13 +1,13 @@
 /** @type {import('next').NextConfig} */
 
 const nextConfig = {
-  output: 'export',
   reactStrictMode: true,
   images: {
     unoptimized: true,
     remotePatterns: [
       { protocol: "https", hostname: "images.unsplash.com" },
-      { protocol: "https", hostname: "ui-avatars.com" }
+      { protocol: "https", hostname: "ui-avatars.com" },
+      { protocol: "https", hostname: "**.oraclecloud.com" }
     ]
   },
   compress: true,

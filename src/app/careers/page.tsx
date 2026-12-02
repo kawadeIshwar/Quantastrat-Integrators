@@ -3,20 +3,30 @@ import Image from "next/image";
 import { Briefcase, Users, Building2, TrendingUp, MapPin } from "lucide-react";
 import GradientOrbs from "@/components/ui/GradientOrbs";
 import JobsBoard from "@/components/careers/JobsBoard";
+import { fetchOpenPublicJobs } from "@/lib/alabty";
+
+export const revalidate = 120;
 
 export const metadata: Metadata = {
   title: "Current Openings — Quantastrat Integrators",
   description: "Explore open roles across IT, Non-IT, Manufacturing and Leadership with leading enterprises across India."
 };
 
-const STATS = [
-  { Icon: Briefcase,  value: "50+",       label: "Open Opportunities", sub: "Active Roles" },
-  { Icon: Users,      value: "500+",      label: "Hiring Partners",    sub: "Across Industries" },
-  { Icon: Building2,  value: "PAN India", label: "Recruitment Coverage", sub: "Across Key Cities" },
-  { Icon: TrendingUp, value: "98%",       label: "Offer Acceptance",   sub: "Rate" },
-];
+export default async function CareersPage() {
+  const { jobs, error } = await fetchOpenPublicJobs();
 
-export default function CareersPage() {
+  const stats = [
+    {
+      Icon: Briefcase,
+      value: jobs.length > 0 ? `${jobs.length}` : "50+",
+      label: "Open Opportunities",
+      sub: "Active Roles",
+    },
+    { Icon: Users,      value: "500+",      label: "Hiring Partners",      sub: "Across Industries" },
+    { Icon: Building2,  value: "PAN India", label: "Recruitment Coverage", sub: "Across Key Cities" },
+    { Icon: TrendingUp, value: "98%",       label: "Offer Acceptance",     sub: "Rate" },
+  ];
+
   return (
     <>
       {/* Hero */}
@@ -78,7 +88,7 @@ export default function CareersPage() {
 
           {/* Stats row */}
           <div className="relative z-10 mx-auto mt-14 mb-8 grid grid-cols-2 gap-6 md:grid-cols-4 max-w-5xl">
-            {STATS.map((s) => (
+            {stats.map((s) => (
               <div
                 key={s.label}
                 className="group relative flex items-center gap-3 rounded-xl border border-orange-100/60 bg-white/90 backdrop-blur-sm px-4 py-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-card-hover hover:border-brand-orange/30 overflow-hidden"
@@ -101,7 +111,7 @@ export default function CareersPage() {
       </section>
 
       {/* Jobs Board */}
-      <JobsBoard />
+      <JobsBoard jobs={jobs} error={error} />
     </>
   );
 }

@@ -1,136 +1,141 @@
-export type Job = {
-  slug: string;
-  title: string;
-  location: string;
-  experience: string;
-  type: "Full-time" | "Contract" | "Hybrid" | "Remote";
-  category: "IT" | "Non-IT" | "Manufacturing" | "Leadership";
-  skills: string[];
-  description: string;
-  responsibilities: string[];
-  requirements: string[];
-  postedAt: string;
+export type JobChoice = {
+  value: string;
+  label: string;
 };
 
-export const JOBS: Job[] = [
-  {
-    slug: "senior-fullstack-engineer",
-    title: "Senior Full-Stack Engineer",
-    location: "Bengaluru, IN (Hybrid)",
-    experience: "6-9 years",
-    type: "Full-time",
-    category: "IT",
-    skills: ["React", "Node.js", "TypeScript", "AWS", "PostgreSQL"],
-    description:
-      "Build and scale high-traffic consumer products at one of India's fastest growing fintech startups.",
-    responsibilities: [
-      "Design and ship end-to-end features across web and services",
-      "Own product reliability, observability and performance",
-      "Mentor mid-level engineers and raise the team's technical bar"
-    ],
-    requirements: [
-      "Strong TypeScript across React and Node",
-      "Production experience with AWS and relational databases",
-      "Track record of shipping consumer-facing products at scale"
-    ],
-    postedAt: "2025-04-22"
-  },
-  {
-    slug: "data-platform-lead",
-    title: "Data Platform Lead",
-    location: "Hyderabad, IN",
-    experience: "8-12 years",
-    type: "Full-time",
-    category: "IT",
-    skills: ["Spark", "Airflow", "Snowflake", "AWS", "Python"],
-    description: "Lead the next-gen data platform powering analytics, ML and decision systems.",
-    responsibilities: [
-      "Architect the data lakehouse and orchestration layer",
-      "Drive data quality, lineage and governance practices",
-      "Partner with analytics and ML teams across the org"
-    ],
-    requirements: ["Spark/Snowflake at scale", "Strong leadership of 6+ engineers", "Modern data-stack mindset"],
-    postedAt: "2025-05-02"
-  },
-  {
-    slug: "plant-operations-manager",
-    title: "Plant Operations Manager",
-    location: "Pune, IN",
-    experience: "10-15 years",
-    type: "Full-time",
-    category: "Manufacturing",
-    skills: ["Lean", "Six Sigma", "EHS", "Production Planning"],
-    description: "Run a 350-people plant for a leading auto-components manufacturer.",
-    responsibilities: ["Own plant P&L and OEE metrics", "Drive Lean / TPM programs", "Champion EHS and compliance"],
-    requirements: ["Auto components / discrete manufacturing background", "Six Sigma Black Belt preferred", "Strong people leadership"],
-    postedAt: "2025-04-30"
-  },
-  {
-    slug: "vp-sales-enterprise",
-    title: "VP — Sales (Enterprise SaaS)",
-    location: "Mumbai, IN",
-    experience: "12-18 years",
-    type: "Full-time",
-    category: "Leadership",
-    skills: ["Enterprise Sales", "GTM", "ARR Growth", "Team Building"],
-    description: "Build and scale the enterprise GTM engine for a fast-growing B2B SaaS leader.",
-    responsibilities: ["Own ARR targets across India & SEA", "Build & coach a regional sales org", "Partner with marketing & product on GTM"],
-    requirements: ["Enterprise SaaS sales leadership", "Quota-carrying history >$10M ARR", "Track record of building teams"],
-    postedAt: "2025-05-10"
-  },
-  {
-    slug: "compliance-specialist",
-    title: "Compliance Specialist",
-    location: "Gurgaon, IN",
-    experience: "4-7 years",
-    type: "Full-time",
-    category: "Non-IT",
-    skills: ["Labour Law", "PF/ESI", "Audits", "Contract Management"],
-    description: "Drive statutory and labour-law compliance across a large contingent workforce.",
-    responsibilities: ["End-to-end PF, ESI, PT, LWF compliance", "Vendor & client audits", "Process improvements"],
-    requirements: ["Hands-on with statutory compliance", "Industry experience in staffing/EPC", "Strong stakeholder communication"],
-    postedAt: "2025-05-05"
-  },
-  {
-    slug: "ml-engineer",
-    title: "ML Engineer",
-    location: "Remote, IN",
-    experience: "3-6 years",
-    type: "Remote",
-    category: "IT",
-    skills: ["Python", "PyTorch", "MLOps", "AWS Sagemaker"],
-    description: "Productionise ML systems for recommendation and ranking at consumer scale.",
-    responsibilities: ["Train and deploy ranking models", "Own feature store and pipelines", "Drive A/B testing rigour"],
-    requirements: ["Modern PyTorch", "MLOps with Sagemaker / equivalent", "Strong product mindset"],
-    postedAt: "2025-05-12"
-  },
-  {
-    slug: "supply-chain-lead",
-    title: "Supply Chain Lead",
-    location: "Chennai, IN",
-    experience: "7-10 years",
-    type: "Full-time",
-    category: "Manufacturing",
-    skills: ["S&OP", "Procurement", "SAP", "Logistics"],
-    description: "Run S&OP and procurement for a multi-plant industrial group.",
-    responsibilities: ["S&OP cadence and forecasting", "Strategic sourcing & cost-out", "Logistics partner management"],
-    requirements: ["S&OP at multi-plant scale", "Strong SAP fluency", "Lean / TOC mindset"],
-    postedAt: "2025-04-18"
-  },
-  {
-    slug: "talent-acquisition-partner",
-    title: "Talent Acquisition Partner (RPO)",
-    location: "Bengaluru, IN",
-    experience: "5-8 years",
-    type: "Contract",
-    category: "Non-IT",
-    skills: ["Tech Hiring", "Stakeholder Mgmt", "ATS", "Sourcing"],
-    description: "Embedded RPO partner for a high-growth global SaaS leader.",
-    responsibilities: ["Own end-to-end tech hiring", "Stakeholder partnership with EMs", "Pipeline & funnel metrics"],
-    requirements: ["Strong tech hiring track record", "Embedded RPO experience preferred", "Modern sourcing toolkit"],
-    postedAt: "2025-05-08"
-  }
-];
+export type JobSalary = {
+  hidden: boolean;
+  min_lpa: number | null;
+  max_lpa: number | null;
+  variable_percent: number | null;
+};
 
-export const JOB_CATEGORIES = ["All", "IT", "Non-IT", "Manufacturing", "Leadership"] as const;
-export const JOB_LOCATIONS = ["All", "Bengaluru", "Hyderabad", "Pune", "Chennai", "Mumbai", "Gurgaon", "Remote"] as const;
+export type JobQuestion = {
+  id: number;
+  question: string;
+  required: boolean;
+  type: "short" | "single" | "multiple" | string;
+  options?: string[] | null;
+};
+
+export type JobSummary = {
+  id: string;
+  title: string;
+  status: "open" | "on_hold" | "closed" | string;
+  is_public: boolean;
+  locations: string[];
+  work_mode: JobChoice | null;
+  employment_type: JobChoice | null;
+  experience_months_min: number | null;
+  experience_months_max: number | null;
+  freshers_allowed: boolean;
+  salary: JobSalary;
+  open_positions: number;
+  posted_at: string;
+  updated_at: string;
+  alabty_url: string;
+};
+
+export type JobDetail = JobSummary & {
+  description_html: string;
+  skills: string[];
+  qualifications: string[];
+  about_company: string;
+  screening_questions: JobQuestion[];
+};
+
+export type ApplicationStatusResponse = {
+  id: string;
+  job_id: string;
+  status: "received" | "added" | "already_in_pipeline" | "failed" | string;
+  status_label: string;
+  created_at: string;
+  updated_at: string;
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatMonthsUnit(months: number): string {
+  if (months < 12) {
+    return `${months} mo${months === 1 ? "" : "s"}`;
+  }
+  const years = months / 12;
+  return Number.isInteger(years) ? `${years}` : years.toFixed(1);
+}
+
+/** Formats experience range stored in months into a concise human-readable label. */
+export function formatExperience(
+  minMonths: number | null,
+  maxMonths: number | null,
+  freshersAllowed: boolean
+): string {
+  if (minMonths == null && maxMonths == null) {
+    return freshersAllowed ? "Freshers Welcome" : "Experience Flexible";
+  }
+  const min = minMonths ?? 0;
+  const max = maxMonths;
+
+  if (min === 0 && max != null && max <= 12) {
+    return freshersAllowed ? "0-1 year (Freshers)" : "0-1 year";
+  }
+
+  if (min >= 12 && max != null && max >= 12) {
+    const minY = formatMonthsUnit(min);
+    const maxY = formatMonthsUnit(max);
+    return minY === maxY ? `${minY} yrs` : `${minY}-${maxY} yrs`;
+  }
+
+  if (max != null) {
+    if (min === 0 && max >= 12) {
+      return `0-${formatMonthsUnit(max)} yrs`;
+    }
+    return `${formatMonthsUnit(min)}-${formatMonthsUnit(max)}`;
+  }
+
+  return min >= 12 ? `${formatMonthsUnit(min)}+ yrs` : `${min}+ mos`;
+}
+
+/** Formats salary LPA values unless hidden by the recruiter. */
+export function formatSalary(salary: JobSalary): string | null {
+  if (!salary || salary.hidden) return null;
+  const { min_lpa, max_lpa, variable_percent } = salary;
+  if (min_lpa == null && max_lpa == null) return null;
+
+  let base: string;
+  if (min_lpa != null && max_lpa != null && min_lpa > 0) {
+    base = min_lpa === max_lpa ? `${min_lpa} LPA` : `${min_lpa}-${max_lpa} LPA`;
+  } else if (max_lpa != null && max_lpa > 0) {
+    base = `Up to ${max_lpa} LPA`;
+  } else if (min_lpa != null && min_lpa > 0) {
+    base = `${min_lpa}+ LPA`;
+  } else {
+    return null;
+  }
+
+  return variable_percent ? `${base} (+${variable_percent}% var.)` : base;
+}
+
+/** Joins location strings with clean fallback. */
+export function formatLocations(locations: string[]): string {
+  const cleaned = locations.map((l) => l.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned.join(" • ") : "India";
+}
+
+/** Formats an ISO timestamp into a deterministic UTC date string to avoid SSR hydration drift. */
+export function formatPostedDate(dateStr: string): string {
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** Strips potentially unsafe tags and attributes from job description HTML. */
+export function sanitizeDescriptionHtml(html: string): string {
+  if (!html) return "";
+  return html
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, "")
+    .replace(/<(iframe|object|embed|form|input|button)[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(iframe|object|embed|input)[^>]*\/?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+}
