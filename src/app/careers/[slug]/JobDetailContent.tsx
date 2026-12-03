@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import {
   formatExperience,
   formatLocations,
@@ -8,6 +8,7 @@ import {
   formatSalary,
   type JobDetail,
 } from "@/lib/jobs";
+import { ApplyNowButton } from "@/components/careers/JobApplicationModal";
 
 export default function JobDetailContent({ job }: { job: JobDetail }) {
   const postedDate = formatPostedDate(job.posted_at);
@@ -77,9 +78,9 @@ export default function JobDetailContent({ job }: { job: JobDetail }) {
         </>
       )}
 
-      <a href="#apply" className="btn-primary mt-7 w-full justify-center">
-        Apply Now <ArrowDown className="h-4 w-4" />
-      </a>
+      <ApplyNowButton className="btn-primary mt-7 w-full justify-center">
+        Apply Now <ArrowUpRight className="h-4 w-4" />
+      </ApplyNowButton>
       {job.alabty_url && (
         <a
           href={job.alabty_url}

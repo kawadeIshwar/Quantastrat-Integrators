@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, Briefcase, Check, Clock, IndianRupee, MapPin } from "lucide-react";
+import { ArrowLeft, Briefcase, Check, Clock, IndianRupee, MapPin } from "lucide-react";
 import GradientOrbs from "@/components/ui/GradientOrbs";
-import JobApplicationForm from "@/components/careers/JobApplicationForm";
+import {
+  ApplyNowButton,
+  JobApplicationModalProvider,
+} from "@/components/careers/JobApplicationModal";
 import { fetchJobById } from "@/lib/alabty";
 import {
   formatExperience,
@@ -50,7 +53,12 @@ export default async function JobDetailPage({
   const safeDescriptionHtml = sanitizeDescriptionHtml(job.description_html);
 
   return (
-    <>
+    <JobApplicationModalProvider
+      jobId={job.id}
+      jobTitle={job.title}
+      questions={job.screening_questions}
+      alabtyUrl={job.alabty_url}
+    >
       <section className="relative isolate overflow-hidden bg-hero-gradient pt-32 pb-16">
         <GradientOrbs />
         <div className="container-x relative z-10">
@@ -103,9 +111,9 @@ export default async function JobDetailPage({
           </div>
 
           <div className="mt-10 flex flex-wrap gap-3">
-            <a href="#apply" className="btn-primary">
-              Apply Now <ArrowDown className="h-4 w-4" />
-            </a>
+            <ApplyNowButton className="btn-primary">
+              Apply Now
+            </ApplyNowButton>
           </div>
         </div>
       </section>
@@ -155,13 +163,6 @@ export default async function JobDetailPage({
                 </>
               )}
             </div>
-
-            <JobApplicationForm
-              jobId={job.id}
-              jobTitle={job.title}
-              questions={job.screening_questions}
-              alabtyUrl={job.alabty_url}
-            />
           </div>
 
           <aside className="lg:col-span-4">
@@ -169,6 +170,6 @@ export default async function JobDetailPage({
           </aside>
         </div>
       </section>
-    </>
+    </JobApplicationModalProvider>
   );
 }
