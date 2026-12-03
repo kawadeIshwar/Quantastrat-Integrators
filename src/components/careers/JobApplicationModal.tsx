@@ -74,6 +74,54 @@ const STEPS = [
   { id: 3, title: "Screening", short: "Screening" },
 ] as const;
 
+const NOTICE_PERIOD_OPTIONS = [
+  { label: "Immediate Joiner", value: "0" },
+  { label: "15 Days", value: "15" },
+  { label: "30 Days", value: "30" },
+  { label: "60 Days", value: "60" },
+  { label: "90 Days", value: "90" },
+] as const;
+
+const DEFAULT_SCREENING_QUESTIONS: JobQuestion[] = [
+  {
+    id: 1,
+    question: "How many years of experience do you have in production supervision?",
+    required: true,
+    type: "short",
+  },
+  {
+    id: 2,
+    question: "How do you monitor daily production targets and ensure timely completion?",
+    required: true,
+    type: "short",
+  },
+  {
+    id: 3,
+    question: "What types of products or components have you handled in your current organization?",
+    required: true,
+    type: "short",
+  },
+  {
+    id: 4,
+    question: "Have you handled production delays, manpower shortages or machine breakdown situations?",
+    required: true,
+    type: "short",
+  },
+  {
+    id: 5,
+    question: "Have you gone through the company's job description, and do you find the role relevant to your skills and experience?",
+    required: true,
+    type: "short",
+  },
+  {
+    id: 6,
+    question:
+      "Are you aware of the company's location? How far is the location from your current residence (in kilometres)? If shortlisted, will you be available to attend a F2F interview? Please provide details",
+    required: true,
+    type: "short",
+  },
+];
+
 function normalizeQuestionOptions(options: JobQuestion["options"]): string[] {
   if (!Array.isArray(options)) return [];
   return options.map((o) => String(o)).filter(Boolean);
@@ -92,6 +140,24 @@ function isValidResumeFile(file: File | null): { ok: boolean; reason?: string } 
   return { ok: true };
 }
 
+function inputClassName(hasError: boolean, extra = "mt-1.5 w-full") {
+  return `${extra} rounded-xl border px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none ${
+    hasError
+      ? "border-red-400 bg-red-50/40 focus:border-red-500 focus:bg-red-50/20"
+      : "border-gray-200 bg-gray-50/60 focus:border-brand-orange focus:bg-white"
+  }`;
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-red-600" role="alert">
+      <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
+      <span>{message}</span>
+    </p>
+  );
+}
+
 export function JobApplicationModalProvider({
   jobId,
   jobTitle,
@@ -108,27 +174,27 @@ export function JobApplicationModalProvider({
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [stepError, setStepError] = useState<string>("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Step 1: Resume
   const [resumeFile, setResumeFile] = useState<File | null>(null);
 
   // Step 2: Personal Info
   const [presentCity, setPresentCity] = useState("");
-  const [expYears, setExpYears] = useState("0");
-  const [expMonths, setExpMonths] = useState("0");
+  const [expYears, setExpYears] = useState("");
+  const [expMonths, setExpMonths] = useState("");
   const [currentCtc, setCurrentCtc] = useState("");
   const [expectedCtc, setExpectedCtc] = useState("");
   const [noticeDays, setNoticeDays] = useState("0");
+  const [isServingNotice, setIsServingNotice] = useState(false);
+  const [lastWorkingDay, setLastWorkingDay] = useState("");
+  const [isNegotiable, setIsNegotiable] = useState(false);
+  const [negotiableDays, setNegotiableDays] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [gender, setGender] = useState("");
   const [maritalStatus, setMaritalStatus] = useState("");
   const [altPhone, setAltPhone] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
-  const [isServingNotice, setIsServingNotice] = useState(false);
-  const [lastWorkingDay, setLastWorkingDay] = useState("");
-  const [isNegotiable, setIsNegotiable] = useState(false);
-  const [negotiableDays, setNegotiableDays] = useState("");
 
   // Step 3: Screening & Consent
   const [answers, setAnswers] = useState<Record<number, string | string[]>>({});
@@ -138,12 +204,29 @@ export function JobApplicationModalProvider({
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const busy = submitState.phase === "submitting" || submitState.phase === "polling";
 
+  const clearFieldError = useCallback((...keys: string[]) => {
+    setFieldErrors((prev) => {
+      if (!keys.some((k) => k in prev)) return prev;
+      const next = { ...prev };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+  }, []);
+
+  const scrollToFirstError = useCallback(() => {
+    requestAnimationFrame(() => {
+      const firstInvalid = formRef.current?.querySelector<HTMLElement>('[data-invalid="true"]');
+      firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }, []);
+
   const openModal = useCallback(() => {
     setIsOpen(true);
-    setStepError("");
+    setFieldErrors({});
   }, []);
 
   const closeModal = useCallback(() => {
@@ -175,97 +258,112 @@ export function JobApplicationModalProvider({
     };
   }, [isOpen, busy]);
 
-  const validateStep1 = useCallback((): string | null => {
+  const getStep1Errors = useCallback((): Record<string, string> => {
     const res = isValidResumeFile(resumeFile);
-    return res.ok ? null : (res.reason ?? "Please upload your resume.");
+    return res.ok ? {} : { resume: res.reason ?? "Please upload your resume." };
   }, [resumeFile]);
 
-  const validateStep2 = useCallback((): string | null => {
-    if (!presentCity.trim()) return "Please enter your present city.";
-
-    const yrs = Number(expYears);
-    const mos = Number(expMonths);
-    if (!Number.isInteger(yrs) || yrs < 0 || yrs > 50) {
-      return "Please enter valid experience years (0-50).";
-    }
-    if (!Number.isInteger(mos) || mos < 0 || mos > 11) {
-      return "Please enter valid experience months (0-11).";
-    }
-
-    const cur = Number(currentCtc);
-    if (currentCtc.trim() === "" || Number.isNaN(cur) || cur < 0) {
-      return "Please enter your current CTC in LPA.";
-    }
-    const exp = Number(expectedCtc);
-    if (expectedCtc.trim() === "" || Number.isNaN(exp) || exp < 0) {
-      return "Please enter your expected CTC in LPA.";
-    }
-
-    const notice = Number(noticeDays);
-    if (noticeDays.trim() === "" || !Number.isInteger(notice) || notice < 0 || notice > 365) {
-      return "Please enter a valid notice period in days (0 for immediate).";
-    }
-
-    if (!birthDate) return "Please enter your date of birth.";
-    if (!gender) return "Please select your gender.";
-    if (!maritalStatus) return "Please select your marital status.";
+  const getStep2Errors = useCallback((): Record<string, string> => {
+    const errs: Record<string, string> = {};
 
     if (linkedinUrl.trim()) {
       try {
         new URL(linkedinUrl.trim());
       } catch {
-        return "Please enter a valid LinkedIn URL (starting with https://) or leave it blank.";
+        errs.linkedinUrl = "Please enter a valid LinkedIn URL (starting with https://).";
       }
     }
 
-    if (isServingNotice && !lastWorkingDay) {
-      return "Please select your last working day or uncheck 'Currently serving notice period'.";
-    }
+    if (!birthDate) errs.birthDate = "Please enter your date of birth.";
+    if (!maritalStatus) errs.maritalStatus = "Please select your marital status.";
+    if (!gender) errs.gender = "Please select your gender.";
+    if (!presentCity.trim()) errs.presentCity = "Please enter your current city.";
 
-    if (isNegotiable && negotiableDays.trim() !== "") {
-      const neg = Number(negotiableDays);
-      if (!Number.isInteger(neg) || neg < 0 || neg > 365) {
-        return "Please enter valid negotiable notice days.";
+    if (expYears.trim() === "" && expMonths.trim() === "") {
+      errs.experience = "Please enter your total experience.";
+    } else {
+      const yrs = expYears.trim() === "" ? 0 : Number(expYears);
+      const mos = expMonths.trim() === "" ? 0 : Number(expMonths);
+      if (!Number.isInteger(yrs) || yrs < 0 || yrs > 50) {
+        errs.experience = "Please enter valid experience years (0-50).";
+      } else if (!Number.isInteger(mos) || mos < 0 || mos > 11) {
+        errs.experience = "Please enter valid experience months (0-11).";
       }
     }
 
-    return null;
+    if (!NOTICE_PERIOD_OPTIONS.some((opt) => opt.value === noticeDays)) {
+      errs.noticeDays = "Please select your notice period.";
+    }
+
+    const selectedNoticeNum = Number(noticeDays);
+    if (selectedNoticeNum > 0) {
+      if (isServingNotice && !lastWorkingDay) {
+        errs.lastWorkingDay = "Please select your last working day.";
+      }
+      if (isNegotiable) {
+        if (negotiableDays.trim() === "") {
+          errs.negotiableDays = `Please enter days (less than ${selectedNoticeNum}).`;
+        } else {
+          const neg = Number(negotiableDays);
+          if (!Number.isInteger(neg) || neg < 0 || neg >= selectedNoticeNum) {
+            errs.negotiableDays = `Enter a whole number less than ${selectedNoticeNum}.`;
+          }
+        }
+      }
+    }
+
+    const cur = Number(currentCtc);
+    if (currentCtc.trim() === "" || Number.isNaN(cur) || cur < 0) {
+      errs.currentCtc = "Please enter your current yearly CTC (in Lakhs).";
+    }
+    const exp = Number(expectedCtc);
+    if (expectedCtc.trim() === "" || Number.isNaN(exp) || exp < 0) {
+      errs.expectedCtc = "Please enter your expected yearly CTC (in Lakhs).";
+    }
+
+    return errs;
   }, [
+    linkedinUrl,
+    birthDate,
+    maritalStatus,
+    gender,
     presentCity,
     expYears,
     expMonths,
-    currentCtc,
-    expectedCtc,
     noticeDays,
-    birthDate,
-    gender,
-    maritalStatus,
-    linkedinUrl,
     isServingNotice,
     lastWorkingDay,
     isNegotiable,
     negotiableDays,
+    currentCtc,
+    expectedCtc,
   ]);
 
-  const validateStep3 = useCallback((): string | null => {
-    for (const q of questions) {
+  const activeQuestions = useMemo(
+    () => (questions && questions.length > 0 ? questions : DEFAULT_SCREENING_QUESTIONS),
+    [questions]
+  );
+
+  const getStep3Errors = useCallback((): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    for (const q of activeQuestions) {
       if (!q.required) continue;
       const val = answers[q.id];
       const empty = Array.isArray(val) ? val.length === 0 : !val?.trim();
       if (empty) {
-        return `Please answer the required screening question: "${q.question}"`;
+        errs[`question-${q.id}`] = "This field is required.";
       }
     }
     if (!consent) {
-      return "Please accept the data processing consent to submit your application.";
+      errs.consent = "Please accept the data processing consent to submit your application.";
     }
-    return null;
-  }, [questions, answers, consent]);
+    return errs;
+  }, [activeQuestions, answers, consent]);
 
-  const step1Complete = useMemo(() => validateStep1() === null, [validateStep1]);
+  const step1Complete = useMemo(() => Object.keys(getStep1Errors()).length === 0, [getStep1Errors]);
   const step2Complete = useMemo(
-    () => step1Complete && validateStep2() === null,
-    [step1Complete, validateStep2]
+    () => step1Complete && Object.keys(getStep2Errors()).length === 0,
+    [step1Complete, getStep2Errors]
   );
 
   const canNavigateToStep = (target: 1 | 2 | 3) => {
@@ -281,48 +379,52 @@ export function JobApplicationModalProvider({
   const goToStep = (target: 1 | 2 | 3) => {
     if (target === step) return;
     if (target < step) {
-      setStepError("");
+      setFieldErrors({});
       setStep(target);
       return;
     }
     if (target >= 2) {
-      const err1 = validateStep1();
-      if (err1) {
+      const errs1 = getStep1Errors();
+      if (Object.keys(errs1).length > 0) {
         setStep(1);
-        setStepError(err1);
+        setFieldErrors(errs1);
+        scrollToFirstError();
         return;
       }
     }
     if (target === 3) {
-      const err2 = validateStep2();
-      if (err2) {
+      const errs2 = getStep2Errors();
+      if (Object.keys(errs2).length > 0) {
         setStep(2);
-        setStepError(err2);
+        setFieldErrors(errs2);
+        scrollToFirstError();
         return;
       }
     }
-    setStepError("");
+    setFieldErrors({});
     setStep(target);
   };
 
   const handleNext = () => {
     if (step === 1) {
-      const err = validateStep1();
-      if (err) {
-        setStepError(err);
+      const errs = getStep1Errors();
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        scrollToFirstError();
         return;
       }
-      setStepError("");
+      setFieldErrors({});
       setStep(2);
       return;
     }
     if (step === 2) {
-      const err = validateStep2();
-      if (err) {
-        setStepError(err);
+      const errs = getStep2Errors();
+      if (Object.keys(errs).length > 0) {
+        setFieldErrors(errs);
+        scrollToFirstError();
         return;
       }
-      setStepError("");
+      setFieldErrors({});
       setStep(3);
     }
   };
@@ -411,29 +513,33 @@ export function JobApplicationModalProvider({
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    const err1 = validateStep1();
-    if (err1) {
+    const errs1 = getStep1Errors();
+    if (Object.keys(errs1).length > 0) {
       setStep(1);
-      setStepError(err1);
+      setFieldErrors(errs1);
+      scrollToFirstError();
       return;
     }
-    const err2 = validateStep2();
-    if (err2) {
+    const errs2 = getStep2Errors();
+    if (Object.keys(errs2).length > 0) {
       setStep(2);
-      setStepError(err2);
+      setFieldErrors(errs2);
+      scrollToFirstError();
       return;
     }
-    const err3 = validateStep3();
-    if (err3) {
+    const errs3 = getStep3Errors();
+    if (Object.keys(errs3).length > 0) {
       setStep(3);
-      setStepError(err3);
+      setFieldErrors(errs3);
+      scrollToFirstError();
       return;
     }
 
     if (!resumeFile) return;
 
     const totalExpMonths =
-      Number.parseInt(expYears, 10) * 12 + Number.parseInt(expMonths, 10);
+      Number.parseInt(expYears.trim() || "0", 10) * 12 +
+      Number.parseInt(expMonths.trim() || "0", 10);
 
     const formattedAnswers = questions
       .map((q) => {
@@ -458,14 +564,18 @@ export function JobApplicationModalProvider({
 
     if (altPhone.trim()) fd.append("alt_phone_number", altPhone.trim());
     if (linkedinUrl.trim()) fd.append("linkedin_url", linkedinUrl.trim());
-    fd.append("is_serving_notice_period", String(isServingNotice));
-    if (isServingNotice && lastWorkingDay) fd.append("last_working_day", lastWorkingDay);
-    fd.append("is_notice_period_negotiable", String(isNegotiable));
-    if (isNegotiable && negotiableDays.trim()) {
+    const servingNotice = noticeDays !== "0" && isServingNotice;
+    const negotiableNotice = noticeDays !== "0" && isNegotiable;
+    fd.append("is_serving_notice_period", String(servingNotice));
+    if (servingNotice && lastWorkingDay) {
+      fd.append("last_working_day", lastWorkingDay);
+    }
+    fd.append("is_notice_period_negotiable", String(negotiableNotice));
+    if (negotiableNotice && negotiableDays.trim()) {
       fd.append("negotiable_days", String(Number.parseInt(negotiableDays, 10)));
     }
 
-    setStepError("");
+    setFieldErrors({});
     setSubmitState({ phase: "submitting" });
 
     try {
@@ -525,7 +635,7 @@ export function JobApplicationModalProvider({
     mounted && isOpen
       ? createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-brand-ink/60 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-brand-ink/60 p-2 backdrop-blur-sm sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-labelledby="apply-modal-title"
@@ -533,7 +643,7 @@ export function JobApplicationModalProvider({
               if (e.target === e.currentTarget) closeModal();
             }}
           >
-            <div className="relative flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-2xl">
+            <div className="relative flex h-[90vh] max-h-[860px] w-full max-w-[600px] flex-col overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-2xl">
               {/* Top accent bar */}
               <div className="h-1.5 bg-gradient-to-r from-brand-orange to-brand-deep" />
 
@@ -611,9 +721,9 @@ export function JobApplicationModalProvider({
               )}
 
               {/* Modal Body */}
-              <div className="flex-1 overflow-y-auto px-6 py-4 sm:px-7 sm:py-5">
+              <div className="flex flex-1 flex-col overflow-y-auto px-6 py-5 sm:px-7 sm:py-6">
               {submitState.phase === "added" ? (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
+                <div className="my-auto rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
                   <div className="flex items-start gap-3">
                     <CheckCircle2 className="mt-0.5 h-6 w-6 flex-shrink-0 text-emerald-600" />
                     <div>
@@ -630,7 +740,7 @@ export function JobApplicationModalProvider({
                   </button>
                 </div>
               ) : submitState.phase === "already_in_pipeline" ? (
-                <div className="rounded-2xl border border-blue-200 bg-blue-50 p-6 text-blue-900">
+                <div className="my-auto rounded-2xl border border-blue-200 bg-blue-50 p-6 text-blue-900">
                   <div className="flex items-start gap-3">
                     <Info className="mt-0.5 h-6 w-6 flex-shrink-0 text-blue-600" />
                     <div>
@@ -647,10 +757,10 @@ export function JobApplicationModalProvider({
                   </button>
                 </div>
               ) : (
-                <form id="apply-wizard-form" onSubmit={handleSubmit} className="space-y-5">
+                <form ref={formRef} id="apply-wizard-form" onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
                   {/* STEP 1: Resume Upload */}
                   {step === 1 && (
-                    <div className="space-y-4">
+                    <div className="flex flex-1 flex-col gap-5">
                       <div>
                         <h3 className="font-display text-lg font-bold text-brand-ink">
                           Step 1: Upload Your Resume
@@ -660,35 +770,42 @@ export function JobApplicationModalProvider({
                         </p>
                       </div>
 
-                      <div
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-orange-300 bg-brand-cream/50 px-6 py-7 text-center transition-colors hover:border-brand-orange hover:bg-brand-orange/5"
-                      >
-                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-orange/10 text-brand-orange">
-                          <FileUp className="h-6 w-6" />
+                      <div className="flex flex-1 flex-col" data-invalid={Boolean(fieldErrors.resume)}>
+                        <div
+                          onClick={() => fileInputRef.current?.click()}
+                          className={`flex min-h-[260px] flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors ${
+                            fieldErrors.resume
+                              ? "border-red-400 bg-red-50/40 hover:border-red-500"
+                              : "border-orange-300 bg-brand-cream/50 hover:border-brand-orange hover:bg-brand-orange/5"
+                          }`}
+                        >
+                          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-orange/10 text-brand-orange">
+                            <FileUp className="h-6 w-6" />
+                          </div>
+                          <p className="mt-3 text-sm font-semibold text-brand-ink">
+                            {resumeFile ? resumeFile.name : "Click to upload your resume"}
+                          </p>
+                          <p className="mt-1 text-xs text-gray-500">
+                            {resumeFile
+                              ? `${(resumeFile.size / (1024 * 1024)).toFixed(2)} MB — ready to continue`
+                              : "PDF, DOC, or DOCX up to 10 MB"}
+                          </p>
+                          <span className="mt-4 inline-flex items-center rounded-xl border border-brand-orange/30 bg-white px-4 py-2 text-xs font-semibold text-brand-orange shadow-sm">
+                            {resumeFile ? "Change File" : "Browse File"}
+                          </span>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] ?? null;
+                              setResumeFile(file);
+                              clearFieldError("resume");
+                            }}
+                          />
                         </div>
-                        <p className="mt-3 text-sm font-semibold text-brand-ink">
-                          {resumeFile ? resumeFile.name : "Click to upload your resume"}
-                        </p>
-                        <p className="mt-1 text-xs text-gray-500">
-                          {resumeFile
-                            ? `${(resumeFile.size / (1024 * 1024)).toFixed(2)} MB — ready to continue`
-                            : "PDF, DOC, or DOCX up to 10 MB"}
-                        </p>
-                        <span className="mt-4 inline-flex items-center rounded-xl border border-brand-orange/30 bg-white px-4 py-2 text-xs font-semibold text-brand-orange shadow-sm">
-                          {resumeFile ? "Change File" : "Browse File"}
-                        </span>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0] ?? null;
-                            setResumeFile(file);
-                            setStepError("");
-                          }}
-                        />
+                        <FieldError message={fieldErrors.resume} />
                       </div>
 
                       {resumeFile && (
@@ -711,274 +828,349 @@ export function JobApplicationModalProvider({
 
                   {/* STEP 2: Personal Info */}
                   {step === 2 && (
-                    <div className="space-y-5">
-                      <div>
-                        <h3 className="font-display text-lg font-bold text-brand-ink">
-                          Step 2: Personal &amp; Experience Info
-                        </h3>
-                        <p className="mt-1 text-sm text-gray-500">
-                          Complete all required fields before proceeding to screening.
-                        </p>
-                      </div>
+                    <div className="space-y-6">
+                      <h3 className="font-display text-lg font-bold text-brand-ink">
+                        Personal Information
+                      </h3>
 
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Present City <span className="text-brand-orange">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            value={presentCity}
-                            onChange={(e) => {
-                              setPresentCity(e.target.value);
-                              setStepError("");
-                            }}
-                            placeholder="e.g. Pune"
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
-                        </div>
+                      {/* Basic Details */}
+                      <div className="space-y-4">
+                        <h4 className="text-sm font-semibold text-brand-ink">Basic Details</h4>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div data-invalid={Boolean(fieldErrors.linkedinUrl)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              LinkedIn URL
+                            </label>
+                            <input
+                              type="url"
+                              value={linkedinUrl}
+                              aria-invalid={Boolean(fieldErrors.linkedinUrl)}
+                              onChange={(e) => {
+                                setLinkedinUrl(e.target.value);
+                                clearFieldError("linkedinUrl");
+                              }}
+                              placeholder="Enter LinkedIn profile URL"
+                              className={inputClassName(Boolean(fieldErrors.linkedinUrl))}
+                            />
+                            <FieldError message={fieldErrors.linkedinUrl} />
+                          </div>
 
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Total Experience <span className="text-brand-orange">*</span>
-                          </label>
-                          <div className="mt-1.5 grid grid-cols-2 gap-2.5">
-                            <div className="relative">
-                              <input
-                                type="number"
-                                min={0}
-                                max={50}
-                                value={expYears}
-                                onChange={(e) => {
-                                  setExpYears(e.target.value);
-                                  setStepError("");
-                                }}
-                                className="w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 pr-10 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                              />
-                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">
-                                yrs
-                              </span>
-                            </div>
-                            <div className="relative">
-                              <input
-                                type="number"
-                                min={0}
-                                max={11}
-                                value={expMonths}
-                                onChange={(e) => {
-                                  setExpMonths(e.target.value);
-                                  setStepError("");
-                                }}
-                                className="w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 pr-10 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                              />
-                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">
-                                mos
-                              </span>
-                            </div>
+                          <div data-invalid={Boolean(fieldErrors.birthDate)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Date of Birth <span className="text-brand-orange">*</span>
+                            </label>
+                            <input
+                              type="date"
+                              value={birthDate}
+                              aria-invalid={Boolean(fieldErrors.birthDate)}
+                              onChange={(e) => {
+                                setBirthDate(e.target.value);
+                                clearFieldError("birthDate");
+                              }}
+                              className={inputClassName(Boolean(fieldErrors.birthDate))}
+                            />
+                            <FieldError message={fieldErrors.birthDate} />
+                          </div>
+
+                          <div data-invalid={Boolean(fieldErrors.maritalStatus)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Marital Status <span className="text-brand-orange">*</span>
+                            </label>
+                            <select
+                              value={maritalStatus}
+                              aria-invalid={Boolean(fieldErrors.maritalStatus)}
+                              onChange={(e) => {
+                                setMaritalStatus(e.target.value);
+                                clearFieldError("maritalStatus");
+                              }}
+                              className={inputClassName(Boolean(fieldErrors.maritalStatus))}
+                            >
+                              <option value="">Select marital status</option>
+                              <option value="single">Single</option>
+                              <option value="married">Married</option>
+                              <option value="divorced">Divorced</option>
+                              <option value="widowed">Widowed</option>
+                            </select>
+                            <FieldError message={fieldErrors.maritalStatus} />
+                          </div>
+
+                          <div data-invalid={Boolean(fieldErrors.gender)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Gender <span className="text-brand-orange">*</span>
+                            </label>
+                            <select
+                              value={gender}
+                              aria-invalid={Boolean(fieldErrors.gender)}
+                              onChange={(e) => {
+                                setGender(e.target.value);
+                                clearFieldError("gender");
+                              }}
+                              className={inputClassName(Boolean(fieldErrors.gender))}
+                            >
+                              <option value="">Select gender</option>
+                              <option value="male">Male</option>
+                              <option value="female">Female</option>
+                            </select>
+                            <FieldError message={fieldErrors.gender} />
+                          </div>
+
+                          <div data-invalid={Boolean(fieldErrors.presentCity)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Current City <span className="text-brand-orange">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              value={presentCity}
+                              aria-invalid={Boolean(fieldErrors.presentCity)}
+                              onChange={(e) => {
+                                setPresentCity(e.target.value);
+                                clearFieldError("presentCity");
+                              }}
+                              placeholder="Enter current city"
+                              className={inputClassName(Boolean(fieldErrors.presentCity))}
+                            />
+                            <FieldError message={fieldErrors.presentCity} />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Alternate Phone Number
+                            </label>
+                            <input
+                              type="tel"
+                              value={altPhone}
+                              onChange={(e) => setAltPhone(e.target.value)}
+                              placeholder="Enter 10-digit phone number"
+                              className={inputClassName(false)}
+                            />
                           </div>
                         </div>
+                      </div>
 
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Current CTC (LPA) <span className="text-brand-orange">*</span>
+                      <hr className="border-gray-100" />
+
+                      {/* Work Experience Details */}
+                      <div className="space-y-4">
+                        <h4 className="text-sm font-semibold text-brand-ink">
+                          Work Experience Details
+                        </h4>
+
+                        <div data-invalid={Boolean(fieldErrors.experience)}>
+                          <label className="block text-xs font-semibold text-gray-700">
+                            Total Experience <span className="text-brand-orange">*</span>
                           </label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min={0}
-                            value={currentCtc}
-                            onChange={(e) => {
-                              setCurrentCtc(e.target.value);
-                              setStepError("");
-                            }}
-                            placeholder="e.g. 4.5"
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
+                          <div className="mt-1.5 grid grid-cols-2 gap-3">
+                            <input
+                              type="number"
+                              min={0}
+                              max={50}
+                              value={expYears}
+                              aria-invalid={Boolean(fieldErrors.experience)}
+                              onChange={(e) => {
+                                setExpYears(e.target.value);
+                                clearFieldError("experience");
+                              }}
+                              placeholder="Years"
+                              aria-label="Experience years"
+                              className={inputClassName(Boolean(fieldErrors.experience), "w-full")}
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={11}
+                              value={expMonths}
+                              aria-invalid={Boolean(fieldErrors.experience)}
+                              onChange={(e) => {
+                                setExpMonths(e.target.value);
+                                clearFieldError("experience");
+                              }}
+                              placeholder="Months"
+                              aria-label="Experience months"
+                              className={inputClassName(Boolean(fieldErrors.experience), "w-full")}
+                            />
+                          </div>
+                          <FieldError message={fieldErrors.experience} />
                         </div>
 
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Expected CTC (LPA) <span className="text-brand-orange">*</span>
+                        <div data-invalid={Boolean(fieldErrors.noticeDays)}>
+                          <label className="block text-xs font-semibold text-gray-700">
+                            Notice Period <span className="text-brand-orange">*</span>
                           </label>
-                          <input
-                            type="number"
-                            step="0.1"
-                            min={0}
-                            value={expectedCtc}
-                            onChange={(e) => {
-                              setExpectedCtc(e.target.value);
-                              setStepError("");
-                            }}
-                            placeholder="e.g. 6.0"
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
-                        </div>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {NOTICE_PERIOD_OPTIONS.map((option) => {
+                              const selected = noticeDays === option.value;
+                              return (
+                                <button
+                                  key={option.value}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    setNoticeDays(option.value);
+                                    if (option.value === "0") {
+                                      setIsServingNotice(false);
+                                      setLastWorkingDay("");
+                                      setIsNegotiable(false);
+                                      setNegotiableDays("");
+                                    }
+                                    clearFieldError("noticeDays", "lastWorkingDay", "negotiableDays");
+                                  }}
+                                  className={`rounded-full border px-4 py-1.5 text-xs font-medium transition-all ${
+                                    selected
+                                      ? "border-brand-orange bg-brand-orange text-white shadow-sm"
+                                      : "border-gray-200 bg-white text-gray-600 hover:border-brand-orange/40 hover:text-brand-ink"
+                                  }`}
+                                >
+                                  {option.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <FieldError message={fieldErrors.noticeDays} />
 
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Notice Period (Days) <span className="text-brand-orange">*</span>
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={365}
-                            value={noticeDays}
-                            onChange={(e) => {
-                              setNoticeDays(e.target.value);
-                              setStepError("");
-                            }}
-                            placeholder="0 for immediate"
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
-                        </div>
+                          {noticeDays !== "0" && (
+                            <div className="mt-4 space-y-3">
+                              <div>
+                                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-brand-ink">
+                                  <input
+                                    type="checkbox"
+                                    checked={isServingNotice}
+                                    onChange={(e) => {
+                                      const checked = e.target.checked;
+                                      setIsServingNotice(checked);
+                                      if (checked) {
+                                        setIsNegotiable(false);
+                                        setNegotiableDays("");
+                                      } else {
+                                        setLastWorkingDay("");
+                                      }
+                                      clearFieldError("lastWorkingDay", "negotiableDays");
+                                    }}
+                                    className="h-4 w-4 rounded border-gray-300 text-brand-orange accent-brand-orange focus:ring-brand-orange"
+                                  />
+                                  Currently Serving Notice Period
+                                </label>
+                                {isServingNotice && (
+                                  <div
+                                    className="mt-2.5 sm:w-1/2"
+                                    data-invalid={Boolean(fieldErrors.lastWorkingDay)}
+                                  >
+                                    <label className="block text-xs font-semibold text-gray-700">
+                                      Last Working Day{" "}
+                                      <span className="text-brand-orange">*</span>
+                                    </label>
+                                    <input
+                                      type="date"
+                                      value={lastWorkingDay}
+                                      aria-invalid={Boolean(fieldErrors.lastWorkingDay)}
+                                      onChange={(e) => {
+                                        setLastWorkingDay(e.target.value);
+                                        clearFieldError("lastWorkingDay");
+                                      }}
+                                      className={inputClassName(Boolean(fieldErrors.lastWorkingDay))}
+                                    />
+                                    <FieldError message={fieldErrors.lastWorkingDay} />
+                                  </div>
+                                )}
+                              </div>
 
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Date of Birth <span className="text-brand-orange">*</span>
-                          </label>
-                          <input
-                            type="date"
-                            value={birthDate}
-                            onChange={(e) => {
-                              setBirthDate(e.target.value);
-                              setStepError("");
-                            }}
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Gender <span className="text-brand-orange">*</span>
-                          </label>
-                          <select
-                            value={gender}
-                            onChange={(e) => {
-                              setGender(e.target.value);
-                              setStepError("");
-                            }}
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          >
-                            <option value="">Select gender</option>
-                            <option value="male">Male</option>
-                            <option value="female">Female</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Marital Status <span className="text-brand-orange">*</span>
-                          </label>
-                          <select
-                            value={maritalStatus}
-                            onChange={(e) => {
-                              setMaritalStatus(e.target.value);
-                              setStepError("");
-                            }}
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          >
-                            <option value="">Select status</option>
-                            <option value="single">Single</option>
-                            <option value="married">Married</option>
-                            <option value="divorced">Divorced</option>
-                            <option value="widowed">Widowed</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            Alternate Phone (Optional)
-                          </label>
-                          <input
-                            type="tel"
-                            value={altPhone}
-                            onChange={(e) => setAltPhone(e.target.value)}
-                            placeholder="+91 98765 43210"
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-semibold uppercase tracking-[0.12em] text-gray-600">
-                            LinkedIn URL (Optional)
-                          </label>
-                          <input
-                            type="url"
-                            value={linkedinUrl}
-                            onChange={(e) => {
-                              setLinkedinUrl(e.target.value);
-                              setStepError("");
-                            }}
-                            placeholder="https://linkedin.com/in/..."
-                            className="mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:bg-white focus:outline-none"
-                          />
+                              <div>
+                                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-brand-ink">
+                                  <input
+                                    type="checkbox"
+                                    checked={isNegotiable}
+                                    onChange={(e) => {
+                                      const checked = e.target.checked;
+                                      setIsNegotiable(checked);
+                                      if (checked) {
+                                        setIsServingNotice(false);
+                                        setLastWorkingDay("");
+                                      } else {
+                                        setNegotiableDays("");
+                                      }
+                                      clearFieldError("lastWorkingDay", "negotiableDays");
+                                    }}
+                                    className="h-4 w-4 rounded border-gray-300 text-brand-orange accent-brand-orange focus:ring-brand-orange"
+                                  />
+                                  Negotiable Notice Period
+                                </label>
+                                {isNegotiable && (
+                                  <div
+                                    className="mt-2.5 sm:w-1/2"
+                                    data-invalid={Boolean(fieldErrors.negotiableDays)}
+                                  >
+                                    <label className="block text-xs font-semibold text-gray-700">
+                                      Number of days (less than {noticeDays}){" "}
+                                      <span className="text-brand-orange">*</span>
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={Number(noticeDays) - 1}
+                                      value={negotiableDays}
+                                      aria-invalid={Boolean(fieldErrors.negotiableDays)}
+                                      onChange={(e) => {
+                                        setNegotiableDays(e.target.value);
+                                        clearFieldError("negotiableDays");
+                                      }}
+                                      placeholder={`Enter days (0-${Number(noticeDays) - 1})`}
+                                      className={inputClassName(Boolean(fieldErrors.negotiableDays))}
+                                    />
+                                    <FieldError message={fieldErrors.negotiableDays} />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      <div className="grid gap-4 rounded-2xl border border-gray-100 bg-gray-50/70 p-4 sm:grid-cols-2">
-                        <div>
-                          <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-gray-700">
-                            <input
-                              type="checkbox"
-                              checked={isServingNotice}
-                              onChange={(e) => {
-                                setIsServingNotice(e.target.checked);
-                                setStepError("");
-                              }}
-                              className="h-4 w-4 rounded border-gray-300 text-brand-orange focus:ring-brand-orange"
-                            />
-                            Currently serving notice period
-                          </label>
-                          {isServingNotice && (
-                            <div className="mt-2.5">
-                              <label className="block text-xs font-medium text-gray-500">
-                                Last Working Day <span className="text-brand-orange">*</span>
-                              </label>
-                              <input
-                                type="date"
-                                value={lastWorkingDay}
-                                onChange={(e) => {
-                                  setLastWorkingDay(e.target.value);
-                                  setStepError("");
-                                }}
-                                className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 focus:border-brand-orange focus:outline-none"
-                              />
-                            </div>
-                          )}
-                        </div>
+                      <hr className="border-gray-100" />
 
-                        <div>
-                          <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-gray-700">
+                      {/* Salary Details */}
+                      <div className="space-y-4">
+                        <h4 className="text-sm font-semibold text-brand-ink">Salary Details</h4>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div data-invalid={Boolean(fieldErrors.currentCtc)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Current Yearly CTC (in Lakhs){" "}
+                              <span className="text-brand-orange">*</span>
+                            </label>
                             <input
-                              type="checkbox"
-                              checked={isNegotiable}
+                              type="number"
+                              step="0.1"
+                              min={0}
+                              value={currentCtc}
+                              aria-invalid={Boolean(fieldErrors.currentCtc)}
                               onChange={(e) => {
-                                setIsNegotiable(e.target.checked);
-                                setStepError("");
+                                setCurrentCtc(e.target.value);
+                                clearFieldError("currentCtc");
                               }}
-                              className="h-4 w-4 rounded border-gray-300 text-brand-orange focus:ring-brand-orange"
+                              placeholder="e.g. 5.5"
+                              className={inputClassName(Boolean(fieldErrors.currentCtc))}
                             />
-                            Notice period is negotiable
-                          </label>
-                          {isNegotiable && (
-                            <div className="mt-2.5">
-                              <label className="block text-xs font-medium text-gray-500">
-                                Negotiable Notice Days
-                              </label>
-                              <input
-                                type="number"
-                                min={0}
-                                max={365}
-                                value={negotiableDays}
-                                onChange={(e) => {
-                                  setNegotiableDays(e.target.value);
-                                  setStepError("");
-                                }}
-                                placeholder="e.g. 15"
-                                className="mt-1 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 focus:border-brand-orange focus:outline-none"
-                              />
-                            </div>
-                          )}
+                            <FieldError message={fieldErrors.currentCtc} />
+                          </div>
+
+                          <div data-invalid={Boolean(fieldErrors.expectedCtc)}>
+                            <label className="block text-xs font-semibold text-gray-700">
+                              Expected Yearly CTC (in Lakhs){" "}
+                              <span className="text-brand-orange">*</span>
+                            </label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min={0}
+                              value={expectedCtc}
+                              aria-invalid={Boolean(fieldErrors.expectedCtc)}
+                              onChange={(e) => {
+                                setExpectedCtc(e.target.value);
+                                clearFieldError("expectedCtc");
+                              }}
+                              placeholder="e.g. 8.0"
+                              className={inputClassName(Boolean(fieldErrors.expectedCtc))}
+                            />
+                            <FieldError message={fieldErrors.expectedCtc} />
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -986,124 +1178,126 @@ export function JobApplicationModalProvider({
 
                   {/* STEP 3: Screening */}
                   {step === 3 && (
-                    <div className="space-y-5">
+                    <div className="flex flex-1 flex-col gap-5">
                       <div>
                         <h3 className="font-display text-lg font-bold text-brand-ink">
-                          Step 3: Screening &amp; Submit
+                          Screening Questions
                         </h3>
                         <p className="mt-1 text-sm text-gray-500">
-                          {questions.length > 0
-                            ? "Answer the role-specific screening questions below and confirm consent to apply."
-                            : "Confirm consent below to submit your application."}
+                          Please answer the following questions based on your experience.
                         </p>
                       </div>
 
-                      {questions.length > 0 ? (
-                        <div className="space-y-4">
-                          {questions.map((q) => {
-                            const opts = normalizeQuestionOptions(q.options);
-                            const val = answers[q.id];
+                      <div className="flex-1 space-y-5">
+                        {activeQuestions.map((q, index) => {
+                          const opts = normalizeQuestionOptions(q.options);
+                          const val = answers[q.id];
+                          const qKey = `question-${q.id}`;
+                          const qError = fieldErrors[qKey];
 
-                            return (
-                              <div
-                                key={q.id}
-                                className="rounded-2xl border border-gray-100 bg-gray-50/60 p-4"
-                              >
-                                <label className="block text-sm font-medium text-gray-800">
-                                  {q.question}
-                                  {q.required && <span className="ml-1 text-brand-orange">*</span>}
-                                </label>
+                          return (
+                            <div key={q.id} data-invalid={Boolean(qError)}>
+                              <label className="block text-sm font-medium leading-snug text-brand-ink">
+                                {index + 1}. {q.question}
+                                {q.required && <span className="ml-1 text-brand-orange">*</span>}
+                              </label>
 
-                                {q.type === "single" && opts.length > 0 ? (
-                                  <div className="mt-3 flex flex-wrap gap-2.5">
-                                    {opts.map((opt) => (
+                              {q.type === "single" && opts.length > 0 ? (
+                                <div className="mt-2.5 flex flex-wrap gap-2.5">
+                                  {opts.map((opt) => (
+                                    <label
+                                      key={opt}
+                                      className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 py-2 text-sm text-gray-700 hover:border-brand-orange/50 ${
+                                        qError ? "border-red-300" : "border-gray-200"
+                                      }`}
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={`question-${q.id}`}
+                                        value={opt}
+                                        checked={val === opt}
+                                        onChange={() => {
+                                          setQuestionAnswer(q.id, opt);
+                                          clearFieldError(qKey);
+                                        }}
+                                        className="text-brand-orange focus:ring-brand-orange"
+                                      />
+                                      {opt}
+                                    </label>
+                                  ))}
+                                </div>
+                              ) : q.type === "multiple" && opts.length > 0 ? (
+                                <div className="mt-2.5 flex flex-wrap gap-2.5">
+                                  {opts.map((opt) => {
+                                    const checked = Array.isArray(val) && val.includes(opt);
+                                    return (
                                       <label
                                         key={opt}
-                                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-sm text-gray-700 hover:border-brand-orange/50"
+                                        className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 py-2 text-sm text-gray-700 hover:border-brand-orange/50 ${
+                                          qError ? "border-red-300" : "border-gray-200"
+                                        }`}
                                       >
                                         <input
-                                          type="radio"
-                                          name={`question-${q.id}`}
-                                          value={opt}
-                                          checked={val === opt}
+                                          type="checkbox"
+                                          checked={checked}
                                           onChange={() => {
-                                            setQuestionAnswer(q.id, opt);
-                                            setStepError("");
+                                            toggleMultipleOption(q.id, opt);
+                                            clearFieldError(qKey);
                                           }}
-                                          className="text-brand-orange focus:ring-brand-orange"
+                                          className="rounded text-brand-orange focus:ring-brand-orange"
                                         />
                                         {opt}
                                       </label>
-                                    ))}
-                                  </div>
-                                ) : q.type === "multiple" && opts.length > 0 ? (
-                                  <div className="mt-3 flex flex-wrap gap-2.5">
-                                    {opts.map((opt) => {
-                                      const checked = Array.isArray(val) && val.includes(opt);
-                                      return (
-                                        <label
-                                          key={opt}
-                                          className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-sm text-gray-700 hover:border-brand-orange/50"
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={() => {
-                                              toggleMultipleOption(q.id, opt);
-                                              setStepError("");
-                                            }}
-                                            className="rounded text-brand-orange focus:ring-brand-orange"
-                                          />
-                                          {opt}
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-                                ) : (
-                                  <textarea
-                                    rows={2}
-                                    value={typeof val === "string" ? val : ""}
-                                    onChange={(e) => {
-                                      setQuestionAnswer(q.id, e.target.value);
-                                      setStepError("");
-                                    }}
-                                    placeholder="Type your answer..."
-                                    className="mt-2.5 w-full rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-800 focus:border-brand-orange focus:outline-none"
-                                  />
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 text-sm text-gray-600">
-                          No additional screening questions are required for this role.
-                        </div>
-                      )}
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={typeof val === "string" ? val : ""}
+                                  aria-invalid={Boolean(qError)}
+                                  onChange={(e) => {
+                                    setQuestionAnswer(q.id, e.target.value);
+                                    clearFieldError(qKey);
+                                  }}
+                                  placeholder="Enter your answer"
+                                  className={`mt-2 w-full rounded-xl border px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none ${
+                                    qError
+                                      ? "border-red-400 bg-red-50/40 focus:border-red-500"
+                                      : "border-gray-200 bg-white focus:border-brand-orange"
+                                  }`}
+                                />
+                              )}
+                              <FieldError message={qError} />
+                            </div>
+                          );
+                        })}
+                      </div>
 
-                      <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-orange-100 bg-brand-cream/40 p-4 text-sm text-gray-700">
-                        <input
-                          type="checkbox"
-                          checked={consent}
-                          onChange={(e) => {
-                            setConsent(e.target.checked);
-                            setStepError("");
-                          }}
-                          className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-orange focus:ring-brand-orange"
-                        />
-                        <span>
-                          I agree to Quantastrat Integrators processing my resume and personal details for recruitment evaluation.{" "}
-                          <span className="text-brand-orange">*</span>
-                        </span>
-                      </label>
-                    </div>
-                  )}
-
-                  {/* Step Validation Error */}
-                  {stepError && (
-                    <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
-                      <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                      <span>{stepError}</span>
+                      <div className="mt-auto" data-invalid={Boolean(fieldErrors.consent)}>
+                        <label
+                          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm text-gray-600 ${
+                            fieldErrors.consent
+                              ? "border-red-400 bg-red-50/40"
+                              : "border-gray-100 bg-gray-50"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={consent}
+                            aria-invalid={Boolean(fieldErrors.consent)}
+                            onChange={(e) => {
+                              setConsent(e.target.checked);
+                              clearFieldError("consent");
+                            }}
+                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-orange focus:ring-brand-orange"
+                          />
+                          <span>
+                            I consent to the storage and processing of my data, and agree to receive job updates and relevant opportunities via Phone, email or WhatsApp.
+                          </span>
+                        </label>
+                        <FieldError message={fieldErrors.consent} />
+                      </div>
                     </div>
                   )}
 
@@ -1146,7 +1340,7 @@ export function JobApplicationModalProvider({
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        setStepError("");
+                        setFieldErrors({});
                         setStep((prev) => (prev === 3 ? 2 : 1));
                       }}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-gray-300 disabled:opacity-50"
