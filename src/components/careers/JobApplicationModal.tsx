@@ -12,15 +12,16 @@ import {
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
-  ArrowLeft,
-  ArrowRight,
   ArrowUpRight,
-  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FileText,
   FileUp,
   Info,
   Loader2,
-  Send,
   Trash2,
   X,
 } from "lucide-react";
@@ -82,6 +83,18 @@ const NOTICE_PERIOD_OPTIONS = [
   { label: "90 Days", value: "90" },
 ] as const;
 
+const MARITAL_STATUS_OPTIONS = [
+  { label: "Single", value: "single" },
+  { label: "Married", value: "married" },
+  { label: "Divorced", value: "divorced" },
+  { label: "Widowed", value: "widowed" },
+] as const;
+
+const GENDER_OPTIONS = [
+  { label: "Male", value: "male" },
+  { label: "Female", value: "female" },
+] as const;
+
 const DEFAULT_SCREENING_QUESTIONS: JobQuestion[] = [
   {
     id: 1,
@@ -141,20 +154,118 @@ function isValidResumeFile(file: File | null): { ok: boolean; reason?: string } 
 }
 
 function inputClassName(hasError: boolean, extra = "mt-1.5 w-full") {
-  return `${extra} rounded-xl border px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none ${
+  return `${extra} rounded-lg border px-3 py-2 text-[13px] text-gray-900 placeholder:text-gray-400 focus:outline-none ${
     hasError
-      ? "border-red-400 bg-red-50/40 focus:border-red-500 focus:bg-red-50/20"
-      : "border-gray-200 bg-gray-50/60 focus:border-brand-orange focus:bg-white"
+      ? "border-red-400 bg-red-50/30 focus:border-red-500"
+      : "border-gray-200 bg-white focus:border-brand-orange"
   }`;
 }
 
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
   return (
-    <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-red-600" role="alert">
-      <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
+    <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-red-600" role="alert">
+      <AlertCircle className="h-3 w-3 flex-shrink-0" />
       <span>{message}</span>
     </p>
+  );
+}
+
+type SelectOption = {
+  label: string;
+  value: string;
+};
+
+function DropdownSelect({
+  value,
+  placeholder,
+  options,
+  hasError,
+  onChange,
+}: {
+  value: string;
+  placeholder: string;
+  options: readonly SelectOption[];
+  hasError: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, [open]);
+
+  const selected = options.find((opt) => opt.value === value);
+
+  return (
+    <div ref={containerRef} className="relative mt-1.5">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-invalid={hasError}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-[13px] transition-colors focus:outline-none ${
+          hasError
+            ? "border-red-400 bg-red-50/30 focus:border-red-500"
+            : open
+              ? "border-brand-orange bg-white"
+              : "border-gray-200 bg-white hover:border-gray-300"
+        }`}
+      >
+        <span className={selected ? "text-gray-900" : "text-gray-400"}>
+          {selected ? selected.label : placeholder}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 text-gray-500 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg"
+        >
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`block w-full px-3.5 py-2 text-left text-[13px] transition-colors ${
+                  isSelected
+                    ? "bg-gray-100 font-medium text-gray-900"
+                    : "text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -178,6 +289,17 @@ export function JobApplicationModalProvider({
 
   // Step 1: Resume
   const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [resumePreviewUrl, setResumePreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!resumeFile) {
+      setResumePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(resumeFile);
+    setResumePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [resumeFile]);
 
   // Step 2: Personal Info
   const [presentCity, setPresentCity] = useState("");
@@ -339,10 +461,7 @@ export function JobApplicationModalProvider({
     expectedCtc,
   ]);
 
-  const activeQuestions = useMemo(
-    () => (questions && questions.length > 0 ? questions : DEFAULT_SCREENING_QUESTIONS),
-    [questions]
-  );
+  const activeQuestions = DEFAULT_SCREENING_QUESTIONS;
 
   const getStep3Errors = useCallback((): Record<string, string> => {
     const errs: Record<string, string> = {};
@@ -541,13 +660,17 @@ export function JobApplicationModalProvider({
       Number.parseInt(expYears.trim() || "0", 10) * 12 +
       Number.parseInt(expMonths.trim() || "0", 10);
 
-    const formattedAnswers = questions
-      .map((q) => {
-        const raw = answers[q.id];
-        const answerText = Array.isArray(raw) ? raw.join(", ") : (raw ?? "").trim();
-        return { question_id: q.id, answer: answerText };
-      })
-      .filter((a) => a.answer.length > 0);
+    const formattedAnswers =
+      questions && questions.length > 0
+        ? activeQuestions
+            .slice(0, questions.length)
+            .map((q, index) => {
+              const raw = answers[q.id];
+              const answerText = Array.isArray(raw) ? raw.join(", ") : (raw ?? "").trim();
+              return { question_id: questions[index].id, answer: answerText };
+            })
+            .filter((a) => a.answer.length > 0)
+        : [];
 
     const fd = new FormData();
     fd.append("resume", resumeFile);
@@ -643,85 +766,75 @@ export function JobApplicationModalProvider({
               if (e.target === e.currentTarget) closeModal();
             }}
           >
-            <div className="relative flex h-[90vh] max-h-[860px] w-full max-w-[600px] flex-col overflow-hidden rounded-3xl border border-orange-100 bg-white shadow-2xl">
-              {/* Top accent bar */}
-              <div className="h-1.5 bg-gradient-to-r from-brand-orange to-brand-deep" />
-
+            <div className="relative flex h-[90vh] max-h-[860px] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white font-sans shadow-2xl">
               {/* Modal Header */}
-              <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-4 sm:px-7">
-                <div className="min-w-0">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-brand-orange">
-                    Job Application
-                  </span>
-                  <h2
-                    id="apply-modal-title"
-                    className="mt-0.5 truncate font-display text-lg font-bold text-brand-ink sm:text-xl"
+              <div className="border-b border-gray-200/80 px-6 pt-5 pb-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2
+                      id="apply-modal-title"
+                      className="truncate text-lg font-bold text-gray-900"
+                    >
+                      {jobTitle}
+                    </h2>
+                    <p className="mt-0.5 text-xs font-normal text-gray-500">
+                      Quantastrat Integrators Pvt Ltd
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeModal}
+                    disabled={busy}
+                    aria-label="Close application modal"
+                    className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40"
                   >
-                    {jobTitle}
-                  </h2>
+                    <X className="h-5 w-5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  disabled={busy}
-                  aria-label="Close application modal"
-                  className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-500 transition-colors hover:border-brand-orange/40 hover:text-brand-orange disabled:opacity-40"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+
+                {/* 3-Step Progress Bar */}
+                {submitState.phase !== "added" && submitState.phase !== "already_in_pipeline" && (
+                  <div className="mt-4">
+                    <div className="flex items-center justify-between text-xs text-gray-500">
+                      <span>Step {step} of 3</span>
+                      <span>{step === 1 ? "33%" : step === 2 ? "67%" : "100%"} complete</span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-3 gap-1.5">
+                      {STEPS.map((s) => (
+                        <div
+                          key={s.id}
+                          className={`h-1.5 rounded-full transition-colors ${
+                            step >= s.id ? "bg-brand-orange" : "bg-gray-200"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="mt-2 grid grid-cols-3 text-xs font-medium">
+                      {STEPS.map((s, idx) => {
+                        const unlocked = canNavigateToStep(s.id);
+                        const align =
+                          idx === 0 ? "text-left" : idx === 1 ? "text-center" : "text-right";
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => goToStep(s.id)}
+                            className={`${align} transition-colors ${
+                              step >= s.id ? "text-brand-orange" : "text-gray-400"
+                            } ${unlocked ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
+                          >
+                            {s.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* 3-Step Progress Header */}
-              {submitState.phase !== "added" && submitState.phase !== "already_in_pipeline" && (
-                <div className="border-b border-gray-100 bg-brand-cream/40 px-6 py-3 sm:px-7">
-                  <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                    {STEPS.map((s) => {
-                      const isActive = step === s.id;
-                      const isDone =
-                        (s.id === 1 && step > 1 && step1Complete) ||
-                        (s.id === 2 && step > 2 && step2Complete);
-                      const unlocked = canNavigateToStep(s.id);
-
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          disabled={!unlocked}
-                          onClick={() => goToStep(s.id)}
-                          className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 text-left transition-all ${
-                            isActive
-                              ? "border-brand-orange bg-white shadow-sm"
-                              : isDone
-                                ? "border-emerald-200 bg-emerald-50/70 hover:border-emerald-300"
-                                : unlocked
-                                  ? "border-gray-200 bg-white/70 hover:border-brand-orange/40"
-                                  : "cursor-not-allowed border-gray-200/70 bg-gray-100/70 opacity-60"
-                          }`}
-                        >
-                          <span
-                            className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                              isActive
-                                ? "bg-brand-orange text-white"
-                                : isDone
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-gray-200 text-gray-600"
-                            }`}
-                          >
-                            {isDone ? <Check className="h-3 w-3" /> : s.id}
-                          </span>
-                          <span className="min-w-0 truncate text-xs font-semibold text-brand-ink">
-                            <span className="hidden sm:inline">{s.title}</span>
-                            <span className="sm:hidden">{s.short}</span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {/* Modal Body */}
-              <div className="flex flex-1 flex-col overflow-y-auto px-6 py-5 sm:px-7 sm:py-6">
+              <div className="flex flex-1 flex-col overflow-y-auto px-6 py-5">
               {submitState.phase === "added" ? (
                 <div className="my-auto rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
                   <div className="flex items-start gap-3">
@@ -760,67 +873,120 @@ export function JobApplicationModalProvider({
                 <form ref={formRef} id="apply-wizard-form" onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
                   {/* STEP 1: Resume Upload */}
                   {step === 1 && (
-                    <div className="flex flex-1 flex-col gap-5">
-                      <div>
-                        <h3 className="font-display text-lg font-bold text-brand-ink">
-                          Step 1: Upload Your Resume
-                        </h3>
-                        <p className="mt-1 text-sm text-gray-500">
-                          Your name, email, and phone number are read automatically from your resume.
-                        </p>
-                      </div>
+                    <div className="flex flex-1 flex-col gap-4">
+                      <h3 className="text-base font-semibold text-gray-900">
+                        Upload Your Resume
+                      </h3>
 
-                      <div className="flex flex-1 flex-col" data-invalid={Boolean(fieldErrors.resume)}>
-                        <div
-                          onClick={() => fileInputRef.current?.click()}
-                          className={`flex min-h-[260px] flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors ${
-                            fieldErrors.resume
-                              ? "border-red-400 bg-red-50/40 hover:border-red-500"
-                              : "border-orange-300 bg-brand-cream/50 hover:border-brand-orange hover:bg-brand-orange/5"
-                          }`}
-                        >
-                          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-orange/10 text-brand-orange">
-                            <FileUp className="h-6 w-6" />
-                          </div>
-                          <p className="mt-3 text-sm font-semibold text-brand-ink">
-                            {resumeFile ? resumeFile.name : "Click to upload your resume"}
-                          </p>
-                          <p className="mt-1 text-xs text-gray-500">
-                            {resumeFile
-                              ? `${(resumeFile.size / (1024 * 1024)).toFixed(2)} MB — ready to continue`
-                              : "PDF, DOC, or DOCX up to 10 MB"}
-                          </p>
-                          <span className="mt-4 inline-flex items-center rounded-xl border border-brand-orange/30 bg-white px-4 py-2 text-xs font-semibold text-brand-orange shadow-sm">
-                            {resumeFile ? "Change File" : "Browse File"}
-                          </span>
-                          <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0] ?? null;
-                              setResumeFile(file);
-                              clearFieldError("resume");
-                            }}
-                          />
-                        </div>
-                        <FieldError message={fieldErrors.resume} />
-                      </div>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          setResumeFile(file);
+                          clearFieldError("resume");
+                        }}
+                      />
 
-                      {resumeFile && (
-                        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-800">
-                          <span className="truncate font-medium">Selected: {resumeFile.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResumeFile(null);
-                              if (fileInputRef.current) fileInputRef.current.value = "";
-                            }}
-                            className="ml-3 inline-flex items-center gap-1 font-semibold text-red-600 hover:underline"
+                      {!resumeFile ? (
+                        <div className="flex flex-1 flex-col" data-invalid={Boolean(fieldErrors.resume)}>
+                          <div
+                            onClick={() => fileInputRef.current?.click()}
+                            className={`flex min-h-[280px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors ${
+                              fieldErrors.resume
+                                ? "border-red-400 bg-red-50/30 hover:border-red-500"
+                                : "border-orange-200 bg-brand-cream/40 hover:border-brand-orange hover:bg-brand-orange/5"
+                            }`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" /> Remove
-                          </button>
+                            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-orange/10 text-brand-orange">
+                              <FileUp className="h-6 w-6" />
+                            </div>
+                            <p className="mt-3 text-sm font-semibold text-gray-900">
+                              Click to upload your resume
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">
+                              PDF, DOC, or DOCX up to 10 MB
+                            </p>
+                            <span className="mt-4 inline-flex items-center rounded-lg border border-brand-orange/30 bg-white px-4 py-2 text-xs font-semibold text-brand-orange shadow-sm">
+                              Browse File
+                            </span>
+                          </div>
+                          <FieldError message={fieldErrors.resume} />
+                        </div>
+                      ) : (
+                        <div className="flex flex-1 flex-col gap-3" data-invalid={Boolean(fieldErrors.resume)}>
+                          <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-brand-orange/10 text-brand-orange">
+                                <FileText className="h-5 w-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-gray-900">
+                                  {resumeFile.name}
+                                </p>
+                                <p className="text-xs text-gray-500">
+                                  {(resumeFile.size / (1024 * 1024)).toFixed(2)} MB
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex flex-shrink-0 items-center gap-2">
+                              {resumePreviewUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    window.open(resumePreviewUrl, "_blank", "noopener,noreferrer")
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" /> Open
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResumeFile(null);
+                                  if (fileInputRef.current) fileInputRef.current.value = "";
+                                  clearFieldError("resume");
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-red-200 hover:text-red-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          <FieldError message={fieldErrors.resume} />
+
+                          {resumeFile.name.toLowerCase().endsWith(".pdf") && resumePreviewUrl ? (
+                            <div className="flex-1 overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
+                              <iframe
+                                src={resumePreviewUrl}
+                                title={`Preview of ${resumeFile.name}`}
+                                className="h-full min-h-[340px] w-full border-0"
+                              />
+                            </div>
+                          ) : (
+                            <div className="flex min-h-[280px] flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 bg-gray-50 p-6 text-center">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-orange/10 text-brand-orange">
+                                <FileText className="h-6 w-6" />
+                              </div>
+                              <p className="mt-3 text-sm font-semibold text-gray-900">
+                                {resumeFile.name}
+                              </p>
+                              <p className="mt-1 max-w-xs text-xs text-gray-500">
+                                Inline preview is supported for PDF files. Use Open above to view this document or replace it below.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="mt-4 inline-flex items-center rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                              >
+                                Change File
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -829,16 +995,16 @@ export function JobApplicationModalProvider({
                   {/* STEP 2: Personal Info */}
                   {step === 2 && (
                     <div className="space-y-6">
-                      <h3 className="font-display text-lg font-bold text-brand-ink">
+                      <h3 className="text-base font-semibold text-gray-900">
                         Personal Information
                       </h3>
 
                       {/* Basic Details */}
                       <div className="space-y-4">
-                        <h4 className="text-sm font-semibold text-brand-ink">Basic Details</h4>
+                        <h4 className="text-[13px] font-semibold text-gray-900">Basic Details</h4>
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div data-invalid={Boolean(fieldErrors.linkedinUrl)}>
-                            <label className="block text-xs font-semibold text-gray-700">
+                            <label className="block text-[13px] font-medium text-gray-800">
                               LinkedIn URL
                             </label>
                             <input
@@ -856,8 +1022,8 @@ export function JobApplicationModalProvider({
                           </div>
 
                           <div data-invalid={Boolean(fieldErrors.birthDate)}>
-                            <label className="block text-xs font-semibold text-gray-700">
-                              Date of Birth <span className="text-brand-orange">*</span>
+                            <label className="block text-[13px] font-medium text-gray-800">
+                              Date of Birth <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="date"
@@ -873,50 +1039,42 @@ export function JobApplicationModalProvider({
                           </div>
 
                           <div data-invalid={Boolean(fieldErrors.maritalStatus)}>
-                            <label className="block text-xs font-semibold text-gray-700">
-                              Marital Status <span className="text-brand-orange">*</span>
+                            <label className="block text-[13px] font-medium text-gray-800">
+                              Marital Status <span className="text-red-500">*</span>
                             </label>
-                            <select
+                            <DropdownSelect
                               value={maritalStatus}
-                              aria-invalid={Boolean(fieldErrors.maritalStatus)}
-                              onChange={(e) => {
-                                setMaritalStatus(e.target.value);
+                              placeholder="Select marital status"
+                              options={MARITAL_STATUS_OPTIONS}
+                              hasError={Boolean(fieldErrors.maritalStatus)}
+                              onChange={(val) => {
+                                setMaritalStatus(val);
                                 clearFieldError("maritalStatus");
                               }}
-                              className={inputClassName(Boolean(fieldErrors.maritalStatus))}
-                            >
-                              <option value="">Select marital status</option>
-                              <option value="single">Single</option>
-                              <option value="married">Married</option>
-                              <option value="divorced">Divorced</option>
-                              <option value="widowed">Widowed</option>
-                            </select>
+                            />
                             <FieldError message={fieldErrors.maritalStatus} />
                           </div>
 
                           <div data-invalid={Boolean(fieldErrors.gender)}>
-                            <label className="block text-xs font-semibold text-gray-700">
-                              Gender <span className="text-brand-orange">*</span>
+                            <label className="block text-[13px] font-medium text-gray-800">
+                              Gender <span className="text-red-500">*</span>
                             </label>
-                            <select
+                            <DropdownSelect
                               value={gender}
-                              aria-invalid={Boolean(fieldErrors.gender)}
-                              onChange={(e) => {
-                                setGender(e.target.value);
+                              placeholder="Select gender"
+                              options={GENDER_OPTIONS}
+                              hasError={Boolean(fieldErrors.gender)}
+                              onChange={(val) => {
+                                setGender(val);
                                 clearFieldError("gender");
                               }}
-                              className={inputClassName(Boolean(fieldErrors.gender))}
-                            >
-                              <option value="">Select gender</option>
-                              <option value="male">Male</option>
-                              <option value="female">Female</option>
-                            </select>
+                            />
                             <FieldError message={fieldErrors.gender} />
                           </div>
 
                           <div data-invalid={Boolean(fieldErrors.presentCity)}>
-                            <label className="block text-xs font-semibold text-gray-700">
-                              Current City <span className="text-brand-orange">*</span>
+                            <label className="block text-[13px] font-medium text-gray-800">
+                              Current City <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="text"
@@ -933,7 +1091,7 @@ export function JobApplicationModalProvider({
                           </div>
 
                           <div>
-                            <label className="block text-xs font-semibold text-gray-700">
+                            <label className="block text-[13px] font-medium text-gray-800">
                               Alternate Phone Number
                             </label>
                             <input
@@ -947,17 +1105,17 @@ export function JobApplicationModalProvider({
                         </div>
                       </div>
 
-                      <hr className="border-gray-100" />
+                      <hr className="border-gray-200/80" />
 
                       {/* Work Experience Details */}
                       <div className="space-y-4">
-                        <h4 className="text-sm font-semibold text-brand-ink">
+                        <h4 className="text-[13px] font-semibold text-gray-900">
                           Work Experience Details
                         </h4>
 
                         <div data-invalid={Boolean(fieldErrors.experience)}>
-                          <label className="block text-xs font-semibold text-gray-700">
-                            Total Experience <span className="text-brand-orange">*</span>
+                          <label className="block text-[13px] font-medium text-gray-800">
+                            Total Experience <span className="text-red-500">*</span>
                           </label>
                           <div className="mt-1.5 grid grid-cols-2 gap-3">
                             <input
@@ -993,8 +1151,8 @@ export function JobApplicationModalProvider({
                         </div>
 
                         <div data-invalid={Boolean(fieldErrors.noticeDays)}>
-                          <label className="block text-xs font-semibold text-gray-700">
-                            Notice Period <span className="text-brand-orange">*</span>
+                          <label className="block text-[13px] font-medium text-gray-800">
+                            Notice Period <span className="text-red-500">*</span>
                           </label>
                           <div className="mt-2 flex flex-wrap gap-2">
                             {NOTICE_PERIOD_OPTIONS.map((option) => {
@@ -1017,7 +1175,7 @@ export function JobApplicationModalProvider({
                                   className={`rounded-full border px-4 py-1.5 text-xs font-medium transition-all ${
                                     selected
                                       ? "border-brand-orange bg-brand-orange text-white shadow-sm"
-                                      : "border-gray-200 bg-white text-gray-600 hover:border-brand-orange/40 hover:text-brand-ink"
+                                      : "border-gray-200 bg-white text-gray-600 hover:border-brand-orange/40 hover:text-gray-900"
                                   }`}
                                 >
                                   {option.label}
@@ -1030,7 +1188,7 @@ export function JobApplicationModalProvider({
                           {noticeDays !== "0" && (
                             <div className="mt-4 space-y-3">
                               <div>
-                                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-brand-ink">
+                                <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-gray-900">
                                   <input
                                     type="checkbox"
                                     checked={isServingNotice}
@@ -1054,9 +1212,9 @@ export function JobApplicationModalProvider({
                                     className="mt-2.5 sm:w-1/2"
                                     data-invalid={Boolean(fieldErrors.lastWorkingDay)}
                                   >
-                                    <label className="block text-xs font-semibold text-gray-700">
+                                    <label className="block text-[13px] font-medium text-gray-800">
                                       Last Working Day{" "}
-                                      <span className="text-brand-orange">*</span>
+                                      <span className="text-red-500">*</span>
                                     </label>
                                     <input
                                       type="date"
@@ -1074,7 +1232,7 @@ export function JobApplicationModalProvider({
                               </div>
 
                               <div>
-                                <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-brand-ink">
+                                <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] font-medium text-gray-900">
                                   <input
                                     type="checkbox"
                                     checked={isNegotiable}
@@ -1098,9 +1256,9 @@ export function JobApplicationModalProvider({
                                     className="mt-2.5 sm:w-1/2"
                                     data-invalid={Boolean(fieldErrors.negotiableDays)}
                                   >
-                                    <label className="block text-xs font-semibold text-gray-700">
+                                    <label className="block text-[13px] font-medium text-gray-800">
                                       Number of days (less than {noticeDays}){" "}
-                                      <span className="text-brand-orange">*</span>
+                                      <span className="text-red-500">*</span>
                                     </label>
                                     <input
                                       type="number"
@@ -1124,16 +1282,16 @@ export function JobApplicationModalProvider({
                         </div>
                       </div>
 
-                      <hr className="border-gray-100" />
+                      <hr className="border-gray-200/80" />
 
                       {/* Salary Details */}
                       <div className="space-y-4">
-                        <h4 className="text-sm font-semibold text-brand-ink">Salary Details</h4>
+                        <h4 className="text-[13px] font-semibold text-gray-900">Salary Details</h4>
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div data-invalid={Boolean(fieldErrors.currentCtc)}>
-                            <label className="block text-xs font-semibold text-gray-700">
+                            <label className="block text-[13px] font-medium text-gray-800">
                               Current Yearly CTC (in Lakhs){" "}
-                              <span className="text-brand-orange">*</span>
+                              <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="number"
@@ -1152,9 +1310,9 @@ export function JobApplicationModalProvider({
                           </div>
 
                           <div data-invalid={Boolean(fieldErrors.expectedCtc)}>
-                            <label className="block text-xs font-semibold text-gray-700">
+                            <label className="block text-[13px] font-medium text-gray-800">
                               Expected Yearly CTC (in Lakhs){" "}
-                              <span className="text-brand-orange">*</span>
+                              <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="number"
@@ -1178,17 +1336,17 @@ export function JobApplicationModalProvider({
 
                   {/* STEP 3: Screening */}
                   {step === 3 && (
-                    <div className="flex flex-1 flex-col gap-5">
+                    <div className="flex flex-1 flex-col gap-4">
                       <div>
-                        <h3 className="font-display text-lg font-bold text-brand-ink">
+                        <h3 className="text-[15px] font-semibold text-gray-900">
                           Screening Questions
                         </h3>
-                        <p className="mt-1 text-sm text-gray-500">
+                        <p className="mt-0.5 text-xs text-gray-500">
                           Please answer the following questions based on your experience.
                         </p>
                       </div>
 
-                      <div className="flex-1 space-y-5">
+                      <div className="flex-1 space-y-3.5">
                         {activeQuestions.map((q, index) => {
                           const opts = normalizeQuestionOptions(q.options);
                           const val = answers[q.id];
@@ -1197,17 +1355,17 @@ export function JobApplicationModalProvider({
 
                           return (
                             <div key={q.id} data-invalid={Boolean(qError)}>
-                              <label className="block text-sm font-medium leading-snug text-brand-ink">
+                              <label className="block text-xs font-medium leading-snug text-gray-900">
                                 {index + 1}. {q.question}
-                                {q.required && <span className="ml-1 text-brand-orange">*</span>}
+                                {q.required && <span className="ml-1 text-red-500">*</span>}
                               </label>
 
                               {q.type === "single" && opts.length > 0 ? (
-                                <div className="mt-2.5 flex flex-wrap gap-2.5">
+                                <div className="mt-2 flex flex-wrap gap-2">
                                   {opts.map((opt) => (
                                     <label
                                       key={opt}
-                                      className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 py-2 text-sm text-gray-700 hover:border-brand-orange/50 ${
+                                      className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
                                         qError ? "border-red-300" : "border-gray-200"
                                       }`}
                                     >
@@ -1220,20 +1378,20 @@ export function JobApplicationModalProvider({
                                           setQuestionAnswer(q.id, opt);
                                           clearFieldError(qKey);
                                         }}
-                                        className="text-brand-orange focus:ring-brand-orange"
+                                        className="text-brand-orange accent-brand-orange focus:ring-brand-orange"
                                       />
                                       {opt}
                                     </label>
                                   ))}
                                 </div>
                               ) : q.type === "multiple" && opts.length > 0 ? (
-                                <div className="mt-2.5 flex flex-wrap gap-2.5">
+                                <div className="mt-2 flex flex-wrap gap-2">
                                   {opts.map((opt) => {
                                     const checked = Array.isArray(val) && val.includes(opt);
                                     return (
                                       <label
                                         key={opt}
-                                        className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border bg-white px-3.5 py-2 text-sm text-gray-700 hover:border-brand-orange/50 ${
+                                        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
                                           qError ? "border-red-300" : "border-gray-200"
                                         }`}
                                       >
@@ -1244,7 +1402,7 @@ export function JobApplicationModalProvider({
                                             toggleMultipleOption(q.id, opt);
                                             clearFieldError(qKey);
                                           }}
-                                          className="rounded text-brand-orange focus:ring-brand-orange"
+                                          className="rounded text-brand-orange accent-brand-orange focus:ring-brand-orange"
                                         />
                                         {opt}
                                       </label>
@@ -1261,11 +1419,7 @@ export function JobApplicationModalProvider({
                                     clearFieldError(qKey);
                                   }}
                                   placeholder="Enter your answer"
-                                  className={`mt-2 w-full rounded-xl border px-3.5 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none ${
-                                    qError
-                                      ? "border-red-400 bg-red-50/40 focus:border-red-500"
-                                      : "border-gray-200 bg-white focus:border-brand-orange"
-                                  }`}
+                                  className={inputClassName(Boolean(qError), "mt-1.5 w-full")}
                                 />
                               )}
                               <FieldError message={qError} />
@@ -1276,7 +1430,7 @@ export function JobApplicationModalProvider({
 
                       <div className="mt-auto" data-invalid={Boolean(fieldErrors.consent)}>
                         <label
-                          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm text-gray-600 ${
+                          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs leading-relaxed text-gray-600 ${
                             fieldErrors.consent
                               ? "border-red-400 bg-red-50/40"
                               : "border-gray-100 bg-gray-50"
@@ -1290,7 +1444,7 @@ export function JobApplicationModalProvider({
                               setConsent(e.target.checked);
                               clearFieldError("consent");
                             }}
-                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-orange focus:ring-brand-orange"
+                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-orange accent-brand-orange focus:ring-brand-orange"
                           />
                           <span>
                             I consent to the storage and processing of my data, and agree to receive job updates and relevant opportunities via Phone, email or WhatsApp.
@@ -1303,14 +1457,14 @@ export function JobApplicationModalProvider({
 
                   {/* Polling & Submission Error */}
                   {submitState.phase === "polling" && (
-                    <div className="flex items-center gap-3 rounded-2xl border border-orange-200 bg-brand-cream p-4 text-sm text-brand-ink">
+                    <div className="flex items-center gap-3 rounded-xl border border-orange-200 bg-brand-cream p-4 text-sm text-brand-ink">
                       <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin text-brand-orange" />
                       <span>{submitState.statusLabel}</span>
                     </div>
                   )}
 
                   {submitState.phase === "error" && (
-                    <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                    <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                       <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
                       <div>
                         <p>{submitState.message}</p>
@@ -1333,48 +1487,34 @@ export function JobApplicationModalProvider({
 
             {/* Modal Footer Controls */}
             {submitState.phase !== "added" && submitState.phase !== "already_in_pipeline" && (
-              <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/70 px-6 py-3.5 sm:px-7">
-                <div>
-                  {step > 1 ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setFieldErrors({});
-                        setStep((prev) => (prev === 3 ? 2 : 1));
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-gray-300 disabled:opacity-50"
-                    >
-                      <ArrowLeft className="h-4 w-4" /> Back
-                    </button>
-                  ) : alabtyUrl ? (
-                    <a
-                      href={alabtyUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-brand-orange"
-                    >
-                      Apply via Alabty portal <ArrowUpRight className="h-3.5 w-3.5" />
-                    </a>
-                  ) : null}
-                </div>
+              <div className="flex items-center justify-between gap-3 border-t border-gray-200/80 bg-white px-6 py-3.5">
+                <button
+                  type="button"
+                  disabled={step === 1 || busy}
+                  onClick={() => {
+                    setFieldErrors({});
+                    setStep((prev) => (prev === 3 ? 2 : 1));
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <ChevronLeft className="h-4 w-4" /> Back
+                </button>
 
                 <div className="flex items-center gap-3">
                   {step < 3 ? (
                     <button
                       type="button"
                       onClick={handleNext}
-                      className="btn-primary"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-orange px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep"
                     >
-                      {step === 1 ? "Next: Personal Info" : "Next: Screening"}
-                      <ArrowRight className="h-4 w-4" />
+                      Next <ChevronRight className="h-4 w-4" />
                     </button>
                   ) : (
                     <button
                       type="submit"
                       form="apply-wizard-form"
                       disabled={busy}
-                      className="btn-primary disabled:opacity-60"
+                      className="inline-flex items-center gap-2 rounded-lg bg-brand-orange px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:opacity-60"
                     >
                       {busy ? (
                         <>
@@ -1384,9 +1524,7 @@ export function JobApplicationModalProvider({
                             : "Submitting..."}
                         </>
                       ) : (
-                        <>
-                          Submit Application <Send className="h-4 w-4" />
-                        </>
+                        "Submit Application"
                       )}
                     </button>
                   )}
