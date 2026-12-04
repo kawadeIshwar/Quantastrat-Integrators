@@ -95,49 +95,29 @@ const GENDER_OPTIONS = [
   { label: "Female", value: "female" },
 ] as const;
 
-const DEFAULT_SCREENING_QUESTIONS: JobQuestion[] = [
-  {
-    id: 1,
-    question: "How many years of experience do you have in production supervision?",
-    required: true,
-    type: "short",
-  },
-  {
-    id: 2,
-    question: "How do you monitor daily production targets and ensure timely completion?",
-    required: true,
-    type: "short",
-  },
-  {
-    id: 3,
-    question: "What types of products or components have you handled in your current organization?",
-    required: true,
-    type: "short",
-  },
-  {
-    id: 4,
-    question: "Have you handled production delays, manpower shortages or machine breakdown situations?",
-    required: true,
-    type: "short",
-  },
-  {
-    id: 5,
-    question: "Have you gone through the company's job description, and do you find the role relevant to your skills and experience?",
-    required: true,
-    type: "short",
-  },
-  {
-    id: 6,
-    question:
-      "Are you aware of the company's location? How far is the location from your current residence (in kilometres)? If shortlisted, will you be available to attend a F2F interview? Please provide details",
-    required: true,
-    type: "short",
-  },
-];
-
 function normalizeQuestionOptions(options: JobQuestion["options"]): string[] {
   if (!Array.isArray(options)) return [];
-  return options.map((o) => String(o)).filter(Boolean);
+  return options
+    .map((o) => {
+      if (typeof o === "object" && o !== null) {
+        const obj = o as { label?: unknown; value?: unknown };
+        return String(obj.label ?? obj.value ?? "");
+      }
+      return String(o);
+    })
+    .filter(Boolean);
+}
+
+function getQuestionTypeLabel(type: JobQuestion["type"]): string {
+  switch ((type || "").toLowerCase()) {
+    case "single":
+      return "Single choice";
+    case "multiple":
+      return "Multiple choice";
+    case "short":
+    default:
+      return "Short answer";
+  }
 }
 
 function isValidResumeFile(file: File | null): { ok: boolean; reason?: string } {
@@ -461,7 +441,10 @@ export function JobApplicationModalProvider({
     expectedCtc,
   ]);
 
-  const activeQuestions = DEFAULT_SCREENING_QUESTIONS;
+  const activeQuestions = useMemo(
+    () => (Array.isArray(questions) ? questions : []),
+    [questions]
+  );
 
   const getStep3Errors = useCallback((): Record<string, string> => {
     const errs: Record<string, string> = {};
@@ -632,6 +615,11 @@ export function JobApplicationModalProvider({
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
+    if (step < 3) {
+      handleNext();
+      return;
+    }
+
     const errs1 = getStep1Errors();
     if (Object.keys(errs1).length > 0) {
       setStep(1);
@@ -660,17 +648,13 @@ export function JobApplicationModalProvider({
       Number.parseInt(expYears.trim() || "0", 10) * 12 +
       Number.parseInt(expMonths.trim() || "0", 10);
 
-    const formattedAnswers =
-      questions && questions.length > 0
-        ? activeQuestions
-            .slice(0, questions.length)
-            .map((q, index) => {
-              const raw = answers[q.id];
-              const answerText = Array.isArray(raw) ? raw.join(", ") : (raw ?? "").trim();
-              return { question_id: questions[index].id, answer: answerText };
-            })
-            .filter((a) => a.answer.length > 0)
-        : [];
+    const formattedAnswers = activeQuestions
+      .map((q) => {
+        const raw = answers[q.id];
+        const answerText = Array.isArray(raw) ? raw.join(", ") : (raw ?? "").trim();
+        return { question_id: q.id, answer: answerText };
+      })
+      .filter((a) => a.answer.length > 0);
 
     const fd = new FormData();
     fd.append("resume", resumeFile);
@@ -1347,48 +1331,38 @@ export function JobApplicationModalProvider({
                       </div>
 
                       <div className="flex-1 space-y-3.5">
-                        {activeQuestions.map((q, index) => {
-                          const opts = normalizeQuestionOptions(q.options);
-                          const val = answers[q.id];
-                          const qKey = `question-${q.id}`;
-                          const qError = fieldErrors[qKey];
+                        {activeQuestions.length === 0 ? (
+                          <div className="rounded-xl border border-gray-200/80 bg-gray-50 p-4 text-xs text-gray-600">
+                            No additional screening questions are required for this role. Please confirm consent below to submit your application.
+                          </div>
+                        ) : (
+                          activeQuestions.map((q, index) => {
+                            const opts = normalizeQuestionOptions(q.options);
+                            const qType = (q.type || "short").toLowerCase();
+                            const typeLabel = getQuestionTypeLabel(q.type);
+                            const val = answers[q.id];
+                            const qKey = `question-${q.id}`;
+                            const qError = fieldErrors[qKey];
 
-                          return (
-                            <div key={q.id} data-invalid={Boolean(qError)}>
-                              <label className="block text-xs font-medium leading-snug text-gray-900">
-                                {index + 1}. {q.question}
-                                {q.required && <span className="ml-1 text-red-500">*</span>}
-                              </label>
-
-                              {q.type === "single" && opts.length > 0 ? (
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {opts.map((opt) => (
-                                    <label
-                                      key={opt}
-                                      className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
-                                        qError ? "border-red-300" : "border-gray-200"
-                                      }`}
-                                    >
-                                      <input
-                                        type="radio"
-                                        name={`question-${q.id}`}
-                                        value={opt}
-                                        checked={val === opt}
-                                        onChange={() => {
-                                          setQuestionAnswer(q.id, opt);
-                                          clearFieldError(qKey);
-                                        }}
-                                        className="text-brand-orange accent-brand-orange focus:ring-brand-orange"
-                                      />
-                                      {opt}
-                                    </label>
-                                  ))}
+                            return (
+                              <div
+                                key={q.id}
+                                data-invalid={Boolean(qError)}
+                                className="rounded-xl border border-gray-200/80 bg-gray-50/50 p-3.5"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <label className="block flex-1 text-xs font-medium leading-snug text-gray-900">
+                                    {index + 1}. {q.question}
+                                    {q.required && <span className="ml-1 text-red-500">*</span>}
+                                  </label>
+                                  <span className="inline-flex flex-shrink-0 items-center rounded-full border border-orange-200/80 bg-brand-orange/10 px-2 py-0.5 text-[10px] font-medium text-brand-orange">
+                                    {typeLabel}
+                                  </span>
                                 </div>
-                              ) : q.type === "multiple" && opts.length > 0 ? (
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {opts.map((opt) => {
-                                    const checked = Array.isArray(val) && val.includes(opt);
-                                    return (
+
+                                {qType === "single" && opts.length > 0 ? (
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {opts.map((opt) => (
                                       <label
                                         key={opt}
                                         className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
@@ -1396,36 +1370,66 @@ export function JobApplicationModalProvider({
                                         }`}
                                       >
                                         <input
-                                          type="checkbox"
-                                          checked={checked}
+                                          type="radio"
+                                          name={`question-${q.id}`}
+                                          value={opt}
+                                          checked={val === opt}
                                           onChange={() => {
-                                            toggleMultipleOption(q.id, opt);
+                                            setQuestionAnswer(q.id, opt);
                                             clearFieldError(qKey);
                                           }}
-                                          className="rounded text-brand-orange accent-brand-orange focus:ring-brand-orange"
+                                          className="text-brand-orange accent-brand-orange focus:ring-brand-orange"
                                         />
                                         {opt}
                                       </label>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <input
-                                  type="text"
-                                  value={typeof val === "string" ? val : ""}
-                                  aria-invalid={Boolean(qError)}
-                                  onChange={(e) => {
-                                    setQuestionAnswer(q.id, e.target.value);
-                                    clearFieldError(qKey);
-                                  }}
-                                  placeholder="Enter your answer"
-                                  className={inputClassName(Boolean(qError), "mt-1.5 w-full")}
-                                />
-                              )}
-                              <FieldError message={qError} />
-                            </div>
-                          );
-                        })}
+                                    ))}
+                                  </div>
+                                ) : qType === "multiple" && opts.length > 0 ? (
+                                  <div className="mt-2 space-y-1.5">
+                                    <p className="text-[11px] text-gray-400">Select all that apply</p>
+                                    <div className="flex flex-wrap gap-2">
+                                    {opts.map((opt) => {
+                                      const checked = Array.isArray(val) && val.includes(opt);
+                                      return (
+                                        <label
+                                          key={opt}
+                                          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
+                                            qError ? "border-red-300" : "border-gray-200"
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => {
+                                              toggleMultipleOption(q.id, opt);
+                                              clearFieldError(qKey);
+                                            }}
+                                            className="rounded text-brand-orange accent-brand-orange focus:ring-brand-orange"
+                                          />
+                                          {opt}
+                                        </label>
+                                      );
+                                    })}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <textarea
+                                    rows={2}
+                                    value={typeof val === "string" ? val : ""}
+                                    aria-invalid={Boolean(qError)}
+                                    onChange={(e) => {
+                                      setQuestionAnswer(q.id, e.target.value);
+                                      clearFieldError(qKey);
+                                    }}
+                                    placeholder="Enter your answer"
+                                    className={inputClassName(Boolean(qError), "mt-1.5 w-full")}
+                                  />
+                                )}
+                                <FieldError message={qError} />
+                              </div>
+                            );
+                          })
+                        )}
                       </div>
 
                       <div className="mt-auto" data-invalid={Boolean(fieldErrors.consent)}>
@@ -1503,14 +1507,19 @@ export function JobApplicationModalProvider({
                 <div className="flex items-center gap-3">
                   {step < 3 ? (
                     <button
+                      key="apply-next-button"
                       type="button"
-                      onClick={handleNext}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleNext();
+                      }}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-brand-orange px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep"
                     >
                       Next <ChevronRight className="h-4 w-4" />
                     </button>
                   ) : (
                     <button
+                      key="apply-submit-button"
                       type="submit"
                       form="apply-wizard-form"
                       disabled={busy}
