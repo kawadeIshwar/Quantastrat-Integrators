@@ -140,23 +140,37 @@ export async function checkRateLimit(
   });
 }
 
-export async function validateAndHashResume(
-  resume: unknown
-): Promise<{ ok: true; file: File; sha256: string } | { ok: false; message: string }> {
-  if (!(resume instanceof File) || resume.size === 0) {
+function inferContentType(filename: string, rawType?: string): string {
+  if (rawType && rawType.trim()) return rawType.trim();
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".docx")) {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+  if (lower.endsWith(".doc")) return "application/msword";
+  return "application/octet-stream";
+}
+
+function validateResumeBuffer(
+  buffer: Buffer,
+  filename: string,
+  contentType: string
+):
+  | { ok: true; buffer: Buffer; filename: string; contentType: string; sha256: string }
+  | { ok: false; message: string } {
+  if (buffer.length === 0) {
     return { ok: false, message: "Please attach your resume (PDF, DOC, or DOCX)." };
   }
 
-  if (resume.size > MAX_RESUME_BYTES) {
+  if (buffer.length > MAX_RESUME_BYTES) {
     return { ok: false, message: "Resume must be 10 MB or smaller." };
   }
 
-  const lowerName = resume.name.toLowerCase();
+  const lowerName = filename.toLowerCase();
   if (!ALLOWED_RESUME_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
     return { ok: false, message: "Resume must be a PDF, DOC, or DOCX file." };
   }
 
-  const buffer = Buffer.from(await resume.arrayBuffer());
   if (lowerName.endsWith(".pdf")) {
     const header = buffer.subarray(0, 5).toString("ascii");
     if (header !== "%PDF-") {
@@ -175,7 +189,51 @@ export async function validateAndHashResume(
   }
 
   const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-  return { ok: true, file: resume, sha256 };
+  return { ok: true, buffer, filename, contentType, sha256 };
+}
+
+export async function validateAndHashResume(
+  resume: unknown
+): Promise<
+  | { ok: true; buffer: Buffer; filename: string; contentType: string; sha256: string }
+  | { ok: false; message: string }
+> {
+  if (!(resume instanceof File) || resume.size === 0) {
+    return { ok: false, message: "Please attach your resume (PDF, DOC, or DOCX)." };
+  }
+
+  if (resume.size > MAX_RESUME_BYTES) {
+    return { ok: false, message: "Resume must be 10 MB or smaller." };
+  }
+
+  const buffer = Buffer.from(await resume.arrayBuffer());
+  const filename = resume.name || "resume.pdf";
+  const contentType = inferContentType(filename, resume.type);
+  return validateResumeBuffer(buffer, filename, contentType);
+}
+
+export async function validateResumeFromFormData(
+  formData: FormData
+): Promise<
+  | { ok: true; buffer: Buffer; filename: string; contentType: string; sha256: string }
+  | { ok: false; message: string }
+> {
+  const base64Raw = formData.get("resume_base64");
+  if (typeof base64Raw === "string" && base64Raw.trim().length > 0) {
+    const cleaned = base64Raw.trim().replace(/^data:[^;]+;base64,/i, "");
+    const buffer = Buffer.from(cleaned, "base64");
+    const nameRaw = formData.get("resume_name");
+    const typeRaw = formData.get("resume_type");
+    const filename =
+      typeof nameRaw === "string" && nameRaw.trim() ? path.basename(nameRaw.trim()) : "resume.pdf";
+    const contentType = inferContentType(
+      filename,
+      typeof typeRaw === "string" ? typeRaw : undefined
+    );
+    return validateResumeBuffer(buffer, filename, contentType);
+  }
+
+  return validateAndHashResume(formData.get("resume"));
 }
 
 export type ReservationResult =

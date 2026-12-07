@@ -8,12 +8,11 @@ import {
   normalizeEmail,
   releaseApplicationReservation,
   reserveApplicationSlot,
-  validateAndHashResume,
+  validateResumeFromFormData,
 } from "@/lib/application-guard";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 
 const ALABTY_APPLICATION_FIELDS = [
-  "resume",
   "consent",
   "total_experience_months",
   "current_ctc",
@@ -39,8 +38,17 @@ export type ApplyHandlerDeps = {
   duplicateWindowHours?: number;
 };
 
-function buildAlabtyPayload(source: FormData): FormData {
+function buildAlabtyPayload(
+  source: FormData,
+  resume: { buffer: Buffer; filename: string; contentType: string }
+): FormData {
   const clean = new FormData();
+  clean.append(
+    "resume",
+    new File([new Uint8Array(resume.buffer)], resume.filename, {
+      type: resume.contentType,
+    })
+  );
   for (const field of ALABTY_APPLICATION_FIELDS) {
     const val = source.get(field);
     if (val !== null) {
@@ -113,7 +121,7 @@ export async function handleApplyPost(
     }
 
     // 3. Validate resume file type, size, and signature
-    const resumeCheck = await validateAndHashResume(formData.get("resume"));
+    const resumeCheck = await validateResumeFromFormData(formData);
     if (!resumeCheck.ok) {
       return NextResponse.json({ error: resumeCheck.message }, { status: 400 });
     }
@@ -140,7 +148,7 @@ export async function handleApplyPost(
     reservationId = reservation.reservationId;
 
     // 5. Upload clean multipart payload to Alabty API
-    const alabtyPayload = buildAlabtyPayload(formData);
+    const alabtyPayload = buildAlabtyPayload(formData, resumeCheck);
     const submitFn = deps.submitApplication ?? submitJobApplication;
     const { status, data } = await submitFn(jobId, alabtyPayload);
 

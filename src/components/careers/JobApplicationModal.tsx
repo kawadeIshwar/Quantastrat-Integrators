@@ -66,7 +66,21 @@ type SubmitState =
   | { phase: "error"; message: string };
 
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+const MAX_BASE64_RESUME_BYTES = 4.2 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx"];
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const commaIdx = result.indexOf(",");
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Failed to read resume file."));
+    reader.readAsDataURL(file);
+  });
+}
 const POLL_INTERVAL_MS = 2500;
 const MAX_POLL_ATTEMPTS = 24;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -718,39 +732,48 @@ export function JobApplicationModalProvider({
       })
       .filter((a) => a.answer.length > 0);
 
-    const fd = new FormData();
-    fd.append("resume", resumeFile);
-    fd.append("applicant_email", applicantEmail.trim().toLowerCase());
-    fd.append("cf-turnstile-response", turnstileToken);
-    fd.append("consent", "true");
-    fd.append("total_experience_months", String(totalExpMonths));
-    fd.append("current_ctc", currentCtc);
-    fd.append("expected_ctc", expectedCtc);
-    fd.append("notice_period_days", String(Number.parseInt(noticeDays, 10)));
-    fd.append("present_city", presentCity.trim());
-    fd.append("birth_date", birthDate);
-    fd.append("gender", gender);
-    fd.append("marital_status", maritalStatus);
-    fd.append("answers", JSON.stringify(formattedAnswers));
-
-    if (altPhone.trim()) fd.append("alt_phone_number", altPhone.trim());
-    if (linkedinUrl.trim()) fd.append("linkedin_url", linkedinUrl.trim());
-    const servingNotice = noticeDays !== "0" && isServingNotice;
-    const negotiableNotice = noticeDays !== "0" && isNegotiable;
-    fd.append("is_serving_notice_period", String(servingNotice));
-    if (servingNotice && lastWorkingDay) {
-      fd.append("last_working_day", lastWorkingDay);
-    }
-    fd.append("is_notice_period_negotiable", String(negotiableNotice));
-    if (negotiableNotice && negotiableDays.trim()) {
-      fd.append("negotiable_days", String(Number.parseInt(negotiableDays, 10)));
-    }
-
     submittingRef.current = true;
     setFieldErrors({});
     setSubmitState({ phase: "submitting" });
 
     try {
+      const fd = new FormData();
+      if (resumeFile.size <= MAX_BASE64_RESUME_BYTES) {
+        const resumeBase64 = await fileToBase64(resumeFile);
+        fd.append("resume_base64", resumeBase64);
+        fd.append("resume_name", resumeFile.name);
+        if (resumeFile.type) {
+          fd.append("resume_type", resumeFile.type);
+        }
+      } else {
+        fd.append("resume", resumeFile);
+      }
+      fd.append("applicant_email", applicantEmail.trim().toLowerCase());
+      fd.append("cf-turnstile-response", turnstileToken);
+      fd.append("consent", "true");
+      fd.append("total_experience_months", String(totalExpMonths));
+      fd.append("current_ctc", currentCtc);
+      fd.append("expected_ctc", expectedCtc);
+      fd.append("notice_period_days", String(Number.parseInt(noticeDays, 10)));
+      fd.append("present_city", presentCity.trim());
+      fd.append("birth_date", birthDate);
+      fd.append("gender", gender);
+      fd.append("marital_status", maritalStatus);
+      fd.append("answers", JSON.stringify(formattedAnswers));
+
+      if (altPhone.trim()) fd.append("alt_phone_number", altPhone.trim());
+      if (linkedinUrl.trim()) fd.append("linkedin_url", linkedinUrl.trim());
+      const servingNotice = noticeDays !== "0" && isServingNotice;
+      const negotiableNotice = noticeDays !== "0" && isNegotiable;
+      fd.append("is_serving_notice_period", String(servingNotice));
+      if (servingNotice && lastWorkingDay) {
+        fd.append("last_working_day", lastWorkingDay);
+      }
+      fd.append("is_notice_period_negotiable", String(negotiableNotice));
+      if (negotiableNotice && negotiableDays.trim()) {
+        fd.append("negotiable_days", String(Number.parseInt(negotiableDays, 10)));
+      }
+
       const res = await fetch(`/api/careers/jobs/${jobId}/apply`, {
         method: "POST",
         body: fd,

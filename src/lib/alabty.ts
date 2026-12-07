@@ -101,11 +101,22 @@ export async function fetchJobById(jobId: string): Promise<JobDetail | null> {
   }
 }
 
-/** Proxies a multipart application payload to Alabty's apply endpoint. */
+/** Proxies a multipart application payload to Alabty's apply endpoint with exact Content-Length. */
 export async function submitJobApplication(jobId: string, formData: FormData) {
+  const encoded = new Response(formData);
+  const bodyBytes = Buffer.from(await encoded.arrayBuffer());
+  const contentType = encoded.headers.get("content-type");
+  const headers: Record<string, string> = {
+    "Content-Length": String(bodyBytes.length),
+  };
+  if (contentType) {
+    headers["Content-Type"] = contentType;
+  }
+
   const res = await alabtyFetch(`/jobs/${jobId}/applications/`, {
     method: "POST",
-    body: formData,
+    headers,
+    body: new Uint8Array(bodyBytes),
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({}));

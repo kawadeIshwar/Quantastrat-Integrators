@@ -418,4 +418,56 @@ describe("Apply Now Turnstile & Duplicate Protection", () => {
     );
     assert.equal(retry.status, 202);
   });
+
+  it("9. decodes resume_base64 preserving exact binary PDF bytes (0x80-0xFF) for Alabty", async () => {
+    const binaryPdf = Buffer.concat([
+      Buffer.from("%PDF-1.4\n"),
+      Buffer.from([0x80, 0x9f, 0xa5, 0xc3, 0xff, 0x00, 0xfe]),
+      Buffer.from("\n%%EOF"),
+    ]);
+    const fd = new FormData();
+    fd.append("resume_base64", binaryPdf.toString("base64"));
+    fd.append("resume_name", "Ishwar_Kawade.pdf");
+    fd.append("resume_type", "application/pdf");
+    fd.append("applicant_email", "binary@example.com");
+    fd.append("cf-turnstile-response", "tok-b64-1");
+    fd.append("consent", "true");
+    fd.append("total_experience_months", "24");
+    fd.append("current_ctc", "4.0");
+    fd.append("expected_ctc", "6.0");
+    fd.append("notice_period_days", "0");
+    fd.append("present_city", "Pune");
+    fd.append("birth_date", "1998-01-01");
+    fd.append("gender", "male");
+    fd.append("marital_status", "single");
+    fd.append("answers", "[]");
+
+    let forwardedBytes: Buffer | null = null;
+    let forwardedFilename = "";
+
+    const req = new Request(`http://localhost/api/careers/jobs/${JOB_A}/apply`, {
+      method: "POST",
+      headers: { "x-forwarded-for": "203.0.113.55" },
+      body: fd,
+    });
+
+    const res = await handleApplyPost(req, JOB_A, {
+      storePath,
+      verifyTurnstile: async () => ({ ok: true }),
+      submitApplication: async (_jobId, outFd) => {
+        const file = outFd.get("resume") as File;
+        forwardedFilename = file.name;
+        forwardedBytes = Buffer.from(await file.arrayBuffer());
+        return {
+          status: 202,
+          data: { id: "88888888-8888-8888-8888-888888888888", status: "received" },
+        };
+      },
+    });
+
+    assert.equal(res.status, 202);
+    assert.equal(forwardedFilename, "Ishwar_Kawade.pdf");
+    assert.ok(forwardedBytes);
+    assert.equal(Buffer.compare(forwardedBytes as Buffer, binaryPdf), 0);
+  });
 });
