@@ -22,7 +22,12 @@ export async function GET(
     ) {
       await releaseReservationByApplicationId(applicationId).catch(() => undefined);
     }
-    return NextResponse.json(data, { status });
+    return NextResponse.json(data, {
+      status,
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      },
+    });
   } catch (err) {
     console.error("Application status proxy failed:", err);
     return NextResponse.json(

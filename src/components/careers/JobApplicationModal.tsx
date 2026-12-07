@@ -332,6 +332,38 @@ export function JobApplicationModalProvider({
     });
   }, []);
 
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken("");
+    setTurnstileResetCount((c) => c + 1);
+  }, []);
+
+  const resetFormFields = useCallback(() => {
+    setStep(1);
+    setFieldErrors({});
+    setResumeFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setApplicantEmail("");
+    setPresentCity("");
+    setExpYears("");
+    setExpMonths("");
+    setCurrentCtc("");
+    setExpectedCtc("");
+    setNoticeDays("0");
+    setIsServingNotice(false);
+    setLastWorkingDay("");
+    setIsNegotiable(false);
+    setNegotiableDays("");
+    setBirthDate("");
+    setGender("");
+    setMaritalStatus("");
+    setAltPhone("");
+    setLinkedinUrl("");
+    setAnswers({});
+    setConsent(false);
+    setSubmitState({ phase: "idle" });
+    resetTurnstile();
+  }, [resetTurnstile]);
+
   const openModal = useCallback(() => {
     setIsOpen(true);
     setFieldErrors({});
@@ -339,8 +371,11 @@ export function JobApplicationModalProvider({
 
   const closeModal = useCallback(() => {
     if (busy) return;
+    if (submitState.phase === "added" || submitState.phase === "already_in_pipeline") {
+      resetFormFields();
+    }
     setIsOpen(false);
-  }, [busy]);
+  }, [busy, submitState.phase, resetFormFields]);
 
   useEffect(() => {
     setMounted(true);
@@ -356,7 +391,7 @@ export function JobApplicationModalProvider({
 
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape" && !busy) {
-        setIsOpen(false);
+        closeModal();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -364,7 +399,7 @@ export function JobApplicationModalProvider({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [isOpen, busy]);
+  }, [isOpen, busy, closeModal]);
 
   const getStep1Errors = useCallback((): Record<string, string> => {
     const res = isValidResumeFile(resumeFile);
@@ -562,6 +597,7 @@ export function JobApplicationModalProvider({
 
   const pollStatus = (applicationId: string, attempt: number) => {
     if (attempt >= MAX_POLL_ATTEMPTS) {
+      resetTurnstile();
       setSubmitState({
         phase: "added",
         message:
@@ -572,12 +608,15 @@ export function JobApplicationModalProvider({
 
     pollTimerRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/careers/applications/${applicationId}`);
+        const res = await fetch(`/api/careers/applications/${applicationId}`, {
+          cache: "no-store",
+        });
         const data = (await res.json().catch(() => ({}))) as Partial<ApplicationStatusResponse> & {
           error?: string;
         };
 
         if (!res.ok) {
+          resetTurnstile();
           setSubmitState({
             phase: "error",
             message: data.error || "Unable to verify application status. Please check your email.",
@@ -586,6 +625,7 @@ export function JobApplicationModalProvider({
         }
 
         if (data.status === "added") {
+          resetTurnstile();
           setSubmitState({
             phase: "added",
             message:
@@ -596,6 +636,7 @@ export function JobApplicationModalProvider({
         }
 
         if (data.status === "already_in_pipeline") {
+          resetTurnstile();
           setSubmitState({
             phase: "already_in_pipeline",
             message:
@@ -606,11 +647,15 @@ export function JobApplicationModalProvider({
         }
 
         if (data.status === "failed") {
+          resetTurnstile();
+          const baseLabel = data.status_label?.trim();
           setSubmitState({
             phase: "error",
             message:
-              data.status_label ||
-              "We could not process your resume automatically. Please check the file or apply via Alabty.",
+              baseLabel && baseLabel.toLowerCase().includes("could not be processed")
+                ? "Your resume could not be processed automatically. Please upload a text-readable PDF, DOC, or DOCX that includes your name, email, and phone number."
+                : baseLabel ||
+                  "We could not process your resume automatically. Please check the file or apply via Alabty.",
           });
           return;
         }
@@ -627,14 +672,7 @@ export function JobApplicationModalProvider({
     }, POLL_INTERVAL_MS);
   };
 
-  const resetTurnstile = useCallback(() => {
-    setTurnstileToken("");
-    setTurnstileResetCount((c) => c + 1);
-  }, []);
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-
+  async function submitApplication() {
     if (step < 3) {
       handleNext();
       return;
@@ -755,7 +793,6 @@ export function JobApplicationModalProvider({
         return;
       }
 
-      resetTurnstile();
       setSubmitState({
         phase: "polling",
         applicationId: data.id,
@@ -771,6 +808,11 @@ export function JobApplicationModalProvider({
     } finally {
       submittingRef.current = false;
     }
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void submitApplication();
   }
 
   const modalContent =
@@ -863,7 +905,10 @@ export function JobApplicationModalProvider({
                   </div>
                   <button
                     type="button"
-                    onClick={closeModal}
+                    onClick={() => {
+                      resetFormFields();
+                      closeModal();
+                    }}
                     className="btn-primary mt-6"
                   >
                     Done
@@ -880,11 +925,32 @@ export function JobApplicationModalProvider({
                   </div>
                   <button
                     type="button"
-                    onClick={closeModal}
+                    onClick={() => {
+                      resetFormFields();
+                      closeModal();
+                    }}
                     className="btn-primary mt-6"
                   >
                     Close
                   </button>
+                </div>
+              ) : busy ? (
+                <div className="my-auto rounded-2xl border border-orange-200 bg-brand-cream/70 p-6 text-brand-ink">
+                  <div className="flex items-start gap-3">
+                    <Loader2 className="mt-0.5 h-6 w-6 flex-shrink-0 animate-spin text-brand-orange" />
+                    <div>
+                      <h3 className="font-display text-lg font-bold">
+                        {submitState.phase === "polling"
+                          ? "Finalizing Your Application"
+                          : "Submitting Your Application"}
+                      </h3>
+                      <p className="mt-1 text-sm text-gray-600">
+                        {submitState.phase === "polling"
+                          ? submitState.statusLabel
+                          : "Verifying your submission and uploading your resume. Please keep this window open."}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <form ref={formRef} id="apply-wizard-form" onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5">
@@ -1528,36 +1594,30 @@ export function JobApplicationModalProvider({
                       </div>
                     </div>
                   )}
-
-                  {/* Polling & Submission Error */}
-                  {submitState.phase === "polling" && (
-                    <div className="flex items-center gap-3 rounded-xl border border-orange-200 bg-brand-cream p-4 text-sm text-brand-ink">
-                      <Loader2 className="h-4 w-4 flex-shrink-0 animate-spin text-brand-orange" />
-                      <span>{submitState.statusLabel}</span>
-                    </div>
-                  )}
-
-                  {submitState.phase === "error" && (
-                    <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                      <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                      <div>
-                        <p>{submitState.message}</p>
-                        {alabtyUrl && (
-                          <a
-                            href={alabtyUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 font-medium underline"
-                          >
-                            Or apply on Alabty directly <ArrowUpRight className="h-3.5 w-3.5" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </form>
               )}
             </div>
+
+            {submitState.phase === "error" && (
+              <div className="border-t border-red-200 bg-red-50 px-6 py-3 text-sm text-red-700">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                  <div>
+                    <p>{submitState.message}</p>
+                    {alabtyUrl && (
+                      <a
+                        href={alabtyUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 inline-flex items-center gap-1 font-medium underline"
+                      >
+                        Or apply on Alabty directly <ArrowUpRight className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Modal Footer Controls */}
             {submitState.phase !== "added" && submitState.phase !== "already_in_pipeline" && (
@@ -1590,9 +1650,9 @@ export function JobApplicationModalProvider({
                   ) : (
                     <button
                       key="apply-submit-button"
-                      type="submit"
-                      form="apply-wizard-form"
+                      type="button"
                       disabled={busy || !turnstileToken || !siteKey}
+                      onClick={() => void submitApplication()}
                       className="inline-flex items-center gap-2 rounded-lg bg-brand-orange px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {busy ? (
