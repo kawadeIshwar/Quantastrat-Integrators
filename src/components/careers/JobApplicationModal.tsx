@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import type { ApplicationStatusResponse, JobQuestion } from "@/lib/jobs";
+import TurnstileWidget from "@/components/careers/TurnstileWidget";
 
 type ModalContextValue = {
   openModal: () => void;
@@ -68,6 +69,7 @@ const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx"];
 const POLL_INTERVAL_MS = 2500;
 const MAX_POLL_ATTEMPTS = 24;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const STEPS = [
   { id: 1, title: "Resume Upload", short: "Resume" },
@@ -134,11 +136,10 @@ function isValidResumeFile(file: File | null): { ok: boolean; reason?: string } 
 }
 
 function inputClassName(hasError: boolean, extra = "mt-1.5 w-full") {
-  return `${extra} rounded-lg border px-3 py-2 text-[13px] text-gray-900 placeholder:text-gray-400 focus:outline-none ${
-    hasError
-      ? "border-red-400 bg-red-50/30 focus:border-red-500"
-      : "border-gray-200 bg-white focus:border-brand-orange"
-  }`;
+  return `${extra} rounded-lg border px-3 py-2 text-[13px] text-gray-900 placeholder:text-gray-400 focus:outline-none ${hasError
+    ? "border-red-400 bg-red-50/30 focus:border-red-500"
+    : "border-gray-200 bg-white focus:border-brand-orange"
+    }`;
 }
 
 function FieldError({ message }: { message?: string }) {
@@ -200,13 +201,12 @@ function DropdownSelect({
         aria-expanded={open}
         aria-invalid={hasError}
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-[13px] transition-colors focus:outline-none ${
-          hasError
-            ? "border-red-400 bg-red-50/30 focus:border-red-500"
-            : open
-              ? "border-brand-orange bg-white"
-              : "border-gray-200 bg-white hover:border-gray-300"
-        }`}
+        className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-[13px] transition-colors focus:outline-none ${hasError
+          ? "border-red-400 bg-red-50/30 focus:border-red-500"
+          : open
+            ? "border-brand-orange bg-white"
+            : "border-gray-200 bg-white hover:border-gray-300"
+          }`}
       >
         <span className={selected ? "text-gray-900" : "text-gray-400"}>
           {selected ? selected.label : placeholder}
@@ -233,11 +233,10 @@ function DropdownSelect({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className={`block w-full px-3.5 py-2 text-left text-[13px] transition-colors ${
-                  isSelected
-                    ? "bg-gray-100 font-medium text-gray-900"
-                    : "text-gray-700 hover:bg-gray-50"
-                }`}
+                className={`block w-full px-3.5 py-2 text-left text-[13px] transition-colors ${isSelected
+                  ? "bg-gray-100 font-medium text-gray-900"
+                  : "text-gray-700 hover:bg-gray-50"
+                  }`}
               >
                 {opt.label}
               </button>
@@ -254,14 +253,17 @@ export function JobApplicationModalProvider({
   jobTitle,
   questions,
   alabtyUrl,
+  turnstileSiteKey = "",
   children,
 }: {
   jobId: string;
   jobTitle: string;
   questions: JobQuestion[];
   alabtyUrl: string;
+  turnstileSiteKey?: string;
   children: React.ReactNode;
 }) {
+  const siteKey = turnstileSiteKey || process.env.NEXT_PUBLIC_CLOUDFLARE_SITE_KEY || "";
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -282,6 +284,7 @@ export function JobApplicationModalProvider({
   }, [resumeFile]);
 
   // Step 2: Personal Info
+  const [applicantEmail, setApplicantEmail] = useState("");
   const [presentCity, setPresentCity] = useState("");
   const [expYears, setExpYears] = useState("");
   const [expMonths, setExpMonths] = useState("");
@@ -298,15 +301,18 @@ export function JobApplicationModalProvider({
   const [altPhone, setAltPhone] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
 
-  // Step 3: Screening & Consent
+  // Step 3: Screening, Consent & Turnstile
   const [answers, setAnswers] = useState<Record<number, string | string[]>>({});
   const [consent, setConsent] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetCount, setTurnstileResetCount] = useState(0);
 
   const [submitState, setSubmitState] = useState<SubmitState>({ phase: "idle" });
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const submittingRef = useRef(false);
 
   const busy = submitState.phase === "submitting" || submitState.phase === "polling";
 
@@ -368,6 +374,11 @@ export function JobApplicationModalProvider({
   const getStep2Errors = useCallback((): Record<string, string> => {
     const errs: Record<string, string> = {};
 
+    const trimmedEmail = applicantEmail.trim().toLowerCase();
+    if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail)) {
+      errs.applicantEmail = "Please enter a valid email address.";
+    }
+
     if (linkedinUrl.trim()) {
       try {
         new URL(linkedinUrl.trim());
@@ -425,6 +436,7 @@ export function JobApplicationModalProvider({
 
     return errs;
   }, [
+    applicantEmail,
     linkedinUrl,
     birthDate,
     maritalStatus,
@@ -459,8 +471,11 @@ export function JobApplicationModalProvider({
     if (!consent) {
       errs.consent = "Please accept the data processing consent to submit your application.";
     }
+    if (!turnstileToken) {
+      errs.turnstile = "Please complete the security verification check.";
+    }
     return errs;
-  }, [activeQuestions, answers, consent]);
+  }, [activeQuestions, answers, consent, turnstileToken]);
 
   const step1Complete = useMemo(() => Object.keys(getStep1Errors()).length === 0, [getStep1Errors]);
   const step2Complete = useMemo(
@@ -612,11 +627,20 @@ export function JobApplicationModalProvider({
     }, POLL_INTERVAL_MS);
   };
 
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken("");
+    setTurnstileResetCount((c) => c + 1);
+  }, []);
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     if (step < 3) {
       handleNext();
+      return;
+    }
+
+    if (submittingRef.current || busy) {
       return;
     }
 
@@ -658,6 +682,8 @@ export function JobApplicationModalProvider({
 
     const fd = new FormData();
     fd.append("resume", resumeFile);
+    fd.append("applicant_email", applicantEmail.trim().toLowerCase());
+    fd.append("cf-turnstile-response", turnstileToken);
     fd.append("consent", "true");
     fd.append("total_experience_months", String(totalExpMonths));
     fd.append("current_ctc", currentCtc);
@@ -682,6 +708,7 @@ export function JobApplicationModalProvider({
       fd.append("negotiable_days", String(Number.parseInt(negotiableDays, 10)));
     }
 
+    submittingRef.current = true;
     setFieldErrors({});
     setSubmitState({ phase: "submitting" });
 
@@ -693,9 +720,11 @@ export function JobApplicationModalProvider({
       const data = (await res.json().catch(() => ({}))) as Partial<ApplicationStatusResponse> & {
         error?: string;
         detail?: string;
+        resetTurnstile?: boolean;
       };
 
       if (!res.ok || !data.id) {
+        resetTurnstile();
         setSubmitState({
           phase: "error",
           message:
@@ -707,6 +736,7 @@ export function JobApplicationModalProvider({
       }
 
       if (data.status === "added") {
+        resetTurnstile();
         setSubmitState({
           phase: "added",
           message:
@@ -716,6 +746,7 @@ export function JobApplicationModalProvider({
       }
 
       if (data.status === "already_in_pipeline") {
+        resetTurnstile();
         setSubmitState({
           phase: "already_in_pipeline",
           message:
@@ -724,6 +755,7 @@ export function JobApplicationModalProvider({
         return;
       }
 
+      resetTurnstile();
       setSubmitState({
         phase: "polling",
         applicationId: data.id,
@@ -731,94 +763,95 @@ export function JobApplicationModalProvider({
       });
       pollStatus(data.id, 0);
     } catch {
+      resetTurnstile();
       setSubmitState({
         phase: "error",
         message: "Network error while submitting. Please try again.",
       });
+    } finally {
+      submittingRef.current = false;
     }
   }
 
   const modalContent =
     mounted && isOpen
       ? createPortal(
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-brand-ink/60 p-2 backdrop-blur-sm sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="apply-modal-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) closeModal();
-            }}
-          >
-            <div className="relative flex h-[90vh] max-h-[860px] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white font-sans shadow-2xl">
-              {/* Modal Header */}
-              <div className="border-b border-gray-200/80 px-6 pt-5 pb-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h2
-                      id="apply-modal-title"
-                      className="truncate text-lg font-bold text-gray-900"
-                    >
-                      {jobTitle}
-                    </h2>
-                    <p className="mt-0.5 text-xs font-normal text-gray-500">
-                      Quantastrat Integrators Pvt Ltd
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    disabled={busy}
-                    aria-label="Close application modal"
-                    className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40"
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-brand-ink/60 p-2 backdrop-blur-sm sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="apply-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
+        >
+          <div className="relative flex h-[90vh] max-h-[860px] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white font-sans shadow-2xl">
+            {/* Modal Header */}
+            <div className="border-b border-gray-200/80 px-6 pt-5 pb-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h2
+                    id="apply-modal-title"
+                    className="truncate text-lg font-bold text-gray-900"
                   >
-                    <X className="h-5 w-5" />
-                  </button>
+                    {jobTitle}
+                  </h2>
+                  <p className="mt-0.5 text-xs font-normal text-gray-500">
+                    Quantastrat Integrators Pvt Ltd
+                  </p>
                 </div>
-
-                {/* 3-Step Progress Bar */}
-                {submitState.phase !== "added" && submitState.phase !== "already_in_pipeline" && (
-                  <div className="mt-4">
-                    <div className="flex items-center justify-between text-xs text-gray-500">
-                      <span>Step {step} of 3</span>
-                      <span>{step === 1 ? "33%" : step === 2 ? "67%" : "100%"} complete</span>
-                    </div>
-                    <div className="mt-2 grid grid-cols-3 gap-1.5">
-                      {STEPS.map((s) => (
-                        <div
-                          key={s.id}
-                          className={`h-1.5 rounded-full transition-colors ${
-                            step >= s.id ? "bg-brand-orange" : "bg-gray-200"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                    <div className="mt-2 grid grid-cols-3 text-xs font-medium">
-                      {STEPS.map((s, idx) => {
-                        const unlocked = canNavigateToStep(s.id);
-                        const align =
-                          idx === 0 ? "text-left" : idx === 1 ? "text-center" : "text-right";
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            disabled={!unlocked}
-                            onClick={() => goToStep(s.id)}
-                            className={`${align} transition-colors ${
-                              step >= s.id ? "text-brand-orange" : "text-gray-400"
-                            } ${unlocked ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
-                          >
-                            {s.short}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  disabled={busy}
+                  aria-label="Close application modal"
+                  className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
-              {/* Modal Body */}
-              <div className="flex flex-1 flex-col overflow-y-auto px-6 py-5">
+              {/* 3-Step Progress Bar */}
+              {submitState.phase !== "added" && submitState.phase !== "already_in_pipeline" && (
+                <div className="mt-4">
+                  <div className="flex items-center justify-between text-xs text-gray-500">
+                    <span>Step {step} of 3</span>
+                    <span>{step === 1 ? "33%" : step === 2 ? "67%" : "100%"} complete</span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    {STEPS.map((s) => (
+                      <div
+                        key={s.id}
+                        className={`h-1.5 rounded-full transition-colors ${step >= s.id ? "bg-brand-orange" : "bg-gray-200"
+                          }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 text-xs font-medium">
+                    {STEPS.map((s, idx) => {
+                      const unlocked = canNavigateToStep(s.id);
+                      const align =
+                        idx === 0 ? "text-left" : idx === 1 ? "text-center" : "text-right";
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          disabled={!unlocked}
+                          onClick={() => goToStep(s.id)}
+                          className={`${align} transition-colors ${step >= s.id ? "text-brand-orange" : "text-gray-400"
+                            } ${unlocked ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
+                        >
+                          {s.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex flex-1 flex-col overflow-y-auto px-6 py-5">
               {submitState.phase === "added" ? (
                 <div className="my-auto rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
                   <div className="flex items-start gap-3">
@@ -878,11 +911,10 @@ export function JobApplicationModalProvider({
                         <div className="flex flex-1 flex-col" data-invalid={Boolean(fieldErrors.resume)}>
                           <div
                             onClick={() => fileInputRef.current?.click()}
-                            className={`flex min-h-[280px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors ${
-                              fieldErrors.resume
-                                ? "border-red-400 bg-red-50/30 hover:border-red-500"
-                                : "border-orange-200 bg-brand-cream/40 hover:border-brand-orange hover:bg-brand-orange/5"
-                            }`}
+                            className={`flex min-h-[280px] flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors ${fieldErrors.resume
+                              ? "border-red-400 bg-red-50/30 hover:border-red-500"
+                              : "border-orange-200 bg-brand-cream/40 hover:border-brand-orange hover:bg-brand-orange/5"
+                              }`}
                           >
                             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-orange/10 text-brand-orange">
                               <FileUp className="h-6 w-6" />
@@ -987,6 +1019,24 @@ export function JobApplicationModalProvider({
                       <div className="space-y-4">
                         <h4 className="text-[13px] font-semibold text-gray-900">Basic Details</h4>
                         <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="sm:col-span-2" data-invalid={Boolean(fieldErrors.applicantEmail)}>
+                            <label className="block text-[13px] font-medium text-gray-800">
+                              Email Address <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="email"
+                              value={applicantEmail}
+                              aria-invalid={Boolean(fieldErrors.applicantEmail)}
+                              onChange={(e) => {
+                                setApplicantEmail(e.target.value);
+                                clearFieldError("applicantEmail");
+                              }}
+                              placeholder="you@example.com"
+                              className={inputClassName(Boolean(fieldErrors.applicantEmail))}
+                            />
+                            <FieldError message={fieldErrors.applicantEmail} />
+                          </div>
+
                           <div data-invalid={Boolean(fieldErrors.linkedinUrl)}>
                             <label className="block text-[13px] font-medium text-gray-800">
                               LinkedIn URL
@@ -1156,11 +1206,10 @@ export function JobApplicationModalProvider({
                                     }
                                     clearFieldError("noticeDays", "lastWorkingDay", "negotiableDays");
                                   }}
-                                  className={`rounded-full border px-4 py-1.5 text-xs font-medium transition-all ${
-                                    selected
-                                      ? "border-brand-orange bg-brand-orange text-white shadow-sm"
-                                      : "border-gray-200 bg-white text-gray-600 hover:border-brand-orange/40 hover:text-gray-900"
-                                  }`}
+                                  className={`rounded-full border px-4 py-1.5 text-xs font-medium transition-all ${selected
+                                    ? "border-brand-orange bg-brand-orange text-white shadow-sm"
+                                    : "border-gray-200 bg-white text-gray-600 hover:border-brand-orange/40 hover:text-gray-900"
+                                    }`}
                                 >
                                   {option.label}
                                 </button>
@@ -1365,9 +1414,8 @@ export function JobApplicationModalProvider({
                                     {opts.map((opt) => (
                                       <label
                                         key={opt}
-                                        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
-                                          qError ? "border-red-300" : "border-gray-200"
-                                        }`}
+                                        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${qError ? "border-red-300" : "border-gray-200"
+                                          }`}
                                       >
                                         <input
                                           type="radio"
@@ -1388,28 +1436,27 @@ export function JobApplicationModalProvider({
                                   <div className="mt-2 space-y-1.5">
                                     <p className="text-[11px] text-gray-400">Select all that apply</p>
                                     <div className="flex flex-wrap gap-2">
-                                    {opts.map((opt) => {
-                                      const checked = Array.isArray(val) && val.includes(opt);
-                                      return (
-                                        <label
-                                          key={opt}
-                                          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${
-                                            qError ? "border-red-300" : "border-gray-200"
-                                          }`}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={() => {
-                                              toggleMultipleOption(q.id, opt);
-                                              clearFieldError(qKey);
-                                            }}
-                                            className="rounded text-brand-orange accent-brand-orange focus:ring-brand-orange"
-                                          />
-                                          {opt}
-                                        </label>
-                                      );
-                                    })}
+                                      {opts.map((opt) => {
+                                        const checked = Array.isArray(val) && val.includes(opt);
+                                        return (
+                                          <label
+                                            key={opt}
+                                            className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-xs text-gray-700 hover:border-brand-orange/50 ${qError ? "border-red-300" : "border-gray-200"
+                                              }`}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={() => {
+                                                toggleMultipleOption(q.id, opt);
+                                                clearFieldError(qKey);
+                                              }}
+                                              className="rounded text-brand-orange accent-brand-orange focus:ring-brand-orange"
+                                            />
+                                            {opt}
+                                          </label>
+                                        );
+                                      })}
                                     </div>
                                   </div>
                                 ) : (
@@ -1434,11 +1481,10 @@ export function JobApplicationModalProvider({
 
                       <div className="mt-auto" data-invalid={Boolean(fieldErrors.consent)}>
                         <label
-                          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs leading-relaxed text-gray-600 ${
-                            fieldErrors.consent
-                              ? "border-red-400 bg-red-50/40"
-                              : "border-gray-100 bg-gray-50"
-                          }`}
+                          className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs leading-relaxed text-gray-600 ${fieldErrors.consent
+                            ? "border-red-400 bg-red-50/40"
+                            : "border-gray-100 bg-gray-50"
+                            }`}
                         >
                           <input
                             type="checkbox"
@@ -1455,6 +1501,30 @@ export function JobApplicationModalProvider({
                           </span>
                         </label>
                         <FieldError message={fieldErrors.consent} />
+                      </div>
+
+                      <div data-invalid={Boolean(fieldErrors.turnstile)}>
+                        <TurnstileWidget
+                          siteKey={siteKey}
+                          resetCounter={turnstileResetCount}
+                          onTokenChange={(token) => {
+                            setTurnstileToken(token);
+                            if (token) clearFieldError("turnstile");
+                          }}
+                          onExpired={() => {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              turnstile: "Security verification expired. Please verify again.",
+                            }));
+                          }}
+                          onError={(msg) => {
+                            setFieldErrors((prev) => ({
+                              ...prev,
+                              turnstile: msg,
+                            }));
+                          }}
+                        />
+                        <FieldError message={fieldErrors.turnstile} />
                       </div>
                     </div>
                   )}
@@ -1522,8 +1592,8 @@ export function JobApplicationModalProvider({
                       key="apply-submit-button"
                       type="submit"
                       form="apply-wizard-form"
-                      disabled={busy}
-                      className="inline-flex items-center gap-2 rounded-lg bg-brand-orange px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:opacity-60"
+                      disabled={busy || !turnstileToken || !siteKey}
+                      className="inline-flex items-center gap-2 rounded-lg bg-brand-orange px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {busy ? (
                         <>
@@ -1544,7 +1614,7 @@ export function JobApplicationModalProvider({
         </div>,
         document.body
       )
-    : null;
+      : null;
 
   return (
     <ApplyModalContext.Provider value={{ openModal }}>

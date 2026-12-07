@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchApplicationStatus, isValidUuid } from "@/lib/alabty";
+import { releaseReservationByApplicationId } from "@/lib/application-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,13 @@ export async function GET(
 
   try {
     const { status, data } = await fetchApplicationStatus(applicationId);
+    if (
+      status >= 200 &&
+      status < 300 &&
+      (data as { status?: string } | null)?.status === "failed"
+    ) {
+      await releaseReservationByApplicationId(applicationId).catch(() => undefined);
+    }
     return NextResponse.json(data, { status });
   } catch (err) {
     console.error("Application status proxy failed:", err);
@@ -23,4 +31,3 @@ export async function GET(
     );
   }
 }
-

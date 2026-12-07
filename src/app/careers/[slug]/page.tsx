@@ -51,6 +51,10 @@ export default async function JobDetailPage({
   );
   const salaryText = formatSalary(job.salary);
   const safeDescriptionHtml = sanitizeDescriptionHtml(job.description_html);
+  const turnstileSiteKey =
+    process.env.NEXT_PUBLIC_CLOUDFLARE_SITE_KEY ||
+    process.env.VITE_CLOUDFLARE_SITE_KEY ||
+    "";
 
   return (
     <JobApplicationModalProvider
@@ -58,6 +62,7 @@ export default async function JobDetailPage({
       jobTitle={job.title}
       questions={job.screening_questions}
       alabtyUrl={job.alabty_url}
+      turnstileSiteKey={turnstileSiteKey}
     >
       <section className="relative isolate overflow-hidden bg-hero-gradient pt-32 pb-16">
         <GradientOrbs />
